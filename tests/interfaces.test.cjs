@@ -49,9 +49,17 @@ test('MCP Server stdio 全生命周期：initialize → tools/resources/prompts 
   const workDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'memory-mcp-')))
   const env = { AGENT_MEMORY_WORK_DIR: workDir, AGENT_MEMORY_AGENT_ID: 'claude-code' }
   const { child, send, request } = spawnMcp(env, workDir)
-  t.after(() => {
-    child.kill('SIGKILL')
-    fs.rmSync(workDir, { recursive: true, force: true })
+  t.after(async () => {
+    try { child.stdin.end() } catch {}
+    if (child.exitCode === null) {
+      const exited = new Promise(resolve => {
+        child.once('close', resolve)
+        setTimeout(resolve, 2000).unref()
+      })
+      child.kill()
+      await exited
+    }
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
 
   const init = await request({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } } })

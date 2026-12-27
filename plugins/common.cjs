@@ -75,6 +75,10 @@ function previousStatus(file) {
 }
 
 function reserveStatus(file, stateDir) {
+  if (process.platform === 'win32') {
+    fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600, flush: true })
+    return
+  }
   const dir = fs.openSync(stateDir, 'r')
   try {
     fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600, flush: true })
@@ -85,7 +89,7 @@ function reserveStatus(file, stateDir) {
 }
 
 function markSent(file) {
-  fs.writeFileSync(file, SENT, { flag: fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW, flush: true })
+  fs.writeFileSync(file, SENT, { flag: fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW || 0), flush: true })
 }
 
 async function defaultTransport(url, { method = 'POST', headers = {}, body } = {}) {
