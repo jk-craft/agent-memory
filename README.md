@@ -42,6 +42,32 @@ Instead of locking you into a single Agent Skill format or prompt hack, **one lo
 
 ---
 
+## Local Web Workbench (`agent-memory ui`)
+
+Prebuilt **React 19 + shadcn/ui** console served locally on `127.0.0.1:3456` with **zero runtime dependencies** and automatic light/dark theme switching:
+
+**Active Memories, Live Recall & Evidence Drift Detection** (`Verified` vs. `Line Shifted → L30`)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-memories-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/workbench-memories-light.png" />
+    <img alt="Agent Memory Workbench — Active Memories and Evidence Drift Detection" src="docs/assets/workbench-memories-light.png" width="100%" />
+  </picture>
+</p>
+
+**Human Review Gate & Immutable Revision Diff** (`Accept` / `Revise` / `Defer` / `Reject`)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-review-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/workbench-review-light.png" />
+    <img alt="Agent Memory Workbench — Human Review and Revision Diff" src="docs/assets/workbench-review-light.png" width="100%" />
+  </picture>
+</p>
+
+---
+
 ## Zero-Clone `npx` & One-Command Setup
 
 The package has **zero runtime dependencies (~299 KB packed, including the prebuilt React + shadcn/ui Workbench)** — run it directly from GitHub via `npx` without cloning:

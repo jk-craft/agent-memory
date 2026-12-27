@@ -42,6 +42,32 @@
 
 ---
 
+## 本地 Web 工作台预览（`agent-memory ui`）
+
+预构建的 **React 19 + shadcn/ui** 本地治理控制台（零运行时依赖、仅监听 `127.0.0.1:3456`、支持中英文与深浅主题自动适配）：
+
+**1. 生效记忆、跨项目召回与源码证据漂移检测**（自动标出 `Evidence Verified` 与 `Line Shifted → L30` 行号建议）
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-memories-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/workbench-memories-light.png" />
+    <img alt="Agent Memory 本地工作台 — 生效记忆与证据漂移检测" src="docs/assets/workbench-memories-light.png" width="100%" />
+  </picture>
+</p>
+
+**2. 人工审核闸门与不可变快照红绿 Diff**（一键采纳发布 / 修订 / 暂缓 / 拒绝）
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-review-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/workbench-review-light.png" />
+    <img alt="Agent Memory 本地工作台 — 人工审核与快照 Diff" src="docs/assets/workbench-review-light.png" width="100%" />
+  </picture>
+</p>
+
+---
+
 ## 零克隆 `npx` 一键使用
 
 主包**零第三方运行时依赖（含预构建 React + shadcn/ui 工作台仅 ~299 KB）**，无需 `git clone`，直接通过 GitHub 运行 `npx`：

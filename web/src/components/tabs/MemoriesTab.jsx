@@ -253,25 +253,38 @@ export function MemoriesTab({
                 </div>
 
                 <div className="p-4 space-y-3">
-                  {driftItem && driftItem.status !== 'verified' && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/35 bg-amber-500/[0.08] px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-                      <span className="flex items-center gap-1.5">
-                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                        <span>{driftItem.reason}</span>
-                      </span>
-                      {driftItem.suggestedLine && (
-                        <span className="font-mono font-medium">
-                          {lang === 'zh' ? `${t('driftSuggested')} ${driftItem.suggestedLine} 行` : `${t('driftSuggested')}: L${driftItem.suggestedLine}`}
+                  {driftItem && driftItem.status !== 'verified' && (() => {
+                    const driftReasonText = lang === 'zh'
+                      ? driftItem.reason
+                      : driftItem.status === 'missing'
+                        ? 'Evidence file not found (may have been renamed or deleted).'
+                        : driftItem.status === 'out_of_range'
+                          ? (driftItem.suggestedLine
+                            ? `Cited line L${driftItem.citedLine} exceeds file length (${driftItem.totalLines} lines); anchor found at L${driftItem.suggestedLine}.`
+                            : `Cited line L${driftItem.citedLine} exceeds file length (${driftItem.totalLines} lines).`)
+                          : (driftItem.suggestedLine && driftItem.matchedSymbols?.length
+                            ? `Anchor symbol (${driftItem.matchedSymbols.join(', ')}) not found near L${driftItem.citedLine} (±10 lines); detected at L${driftItem.suggestedLine}.`
+                            : 'Evidence anchor may have shifted; please re-verify the latest source location.')
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/35 bg-amber-500/[0.08] px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                        <span className="flex items-center gap-1.5">
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{driftReasonText}</span>
                         </span>
-                      )}
-                    </div>
-                  )}
+                        {driftItem.suggestedLine && (
+                          <span className="font-mono font-medium">
+                            {lang === 'zh' ? `${t('driftSuggested')} ${driftItem.suggestedLine} 行` : `${t('driftSuggested')}: L${driftItem.suggestedLine}`}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })()}
                   {uiMatch && (uiMatch.matchedFields.length > 0 || matchedTerms.length > 0) && (
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
                       {uiMatch.matchedFields.length > 0 && (
                         <span>
                           <span className="opacity-75">{t('matchedFields')}: </span>
-                          {uiMatch.matchedFields.map(f => fieldLabels[f] || f).join('、')}
+                          {uiMatch.matchedFields.map(f => fieldLabels[f] || f).join(lang === 'zh' ? '、' : ', ')}
                         </span>
                       )}
                       {matchedTerms.length > 0 && (

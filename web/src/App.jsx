@@ -20,14 +20,26 @@ import { SyncPluginsTab } from '@/components/tabs/SyncPluginsTab'
 import { SetupTab } from '@/components/tabs/SetupTab'
 
 export default function App() {
+  const urlParams = useMemo(() => new URLSearchParams(window.location.search), [])
   const [state, setState] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState('review')
+  const [tab, setTab] = useState(() => {
+    const p = new URLSearchParams(window.location.search).get('tab')
+    return ['review', 'active', 'capture', 'sync', 'setup'].includes(p) ? p : 'review'
+  })
   const [reviewFilter, setReviewFilter] = useState('open')
   const [projectFilter, setProjectFilter] = useState('all')
-  const [lang, setLang] = useState(() => localStorage.getItem('am_lang') || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en'))
-  const [theme, setTheme] = useState(() => localStorage.getItem('am_theme') || 'dark')
+  const [lang, setLang] = useState(() => {
+    const p = new URLSearchParams(window.location.search).get('lang')
+    if (p === 'en' || p === 'zh') return p
+    return localStorage.getItem('am_lang') || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en')
+  })
+  const [theme, setTheme] = useState(() => {
+    const p = new URLSearchParams(window.location.search).get('theme')
+    if (p === 'light' || p === 'dark') return p
+    return localStorage.getItem('am_theme') || 'dark'
+  })
   const [toast, setToast] = useState(null)
 
   const [initForm, setInitForm] = useState({ scope: 'local', projects: 'demo', mode: 'lexical' })
@@ -37,7 +49,7 @@ export default function App() {
   const [reviseCheckMsg, setReviseCheckMsg] = useState(null)
 
   const [recallProject, setRecallProject] = useState('all')
-  const [recallQuery, setRecallQuery] = useState('')
+  const [recallQuery, setRecallQuery] = useState(() => new URLSearchParams(window.location.search).get('q') || '')
   const [recallResults, setRecallResults] = useState(null)
   const [driftReport, setDriftReport] = useState(null)
   const [driftRepoPath, setDriftRepoPath] = useState('')
@@ -112,6 +124,21 @@ export default function App() {
   }, [showToast])
 
   useEffect(() => { refresh() }, [refresh])
+
+  useEffect(() => {
+    if (!state?.initialized) return
+    const initialQ = urlParams.get('q')
+    if (initialQ && !recallResults) {
+      apiFetch('/api/recall', { project: 'all', query: initialQ.trim() })
+        .then(res => { if (res) setRecallResults(res) })
+        .catch(() => {})
+    }
+    if (urlParams.get('drift') === '1' && !driftReport) {
+      apiFetch('/api/drift', { project: null, repoPath: null })
+        .then(res => { if (res) setDriftReport(res) })
+        .catch(() => {})
+    }
+  }, [urlParams, state?.initialized])
 
   useEffect(() => {
     const onKey = e => {
