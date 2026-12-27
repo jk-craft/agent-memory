@@ -7,7 +7,6 @@
 
 <p align="center">
   <a href="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml"><img src="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://www.npmjs.com/package/@jk-craft/agent-memory"><img src="https://img.shields.io/npm/v/@jk-craft/agent-memory?color=cb3837&logo=npm" alt="npm version" /></a>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white" alt="Node.js >= 24" />
   <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Linux%20%7C%20Windows-0ea5e9" alt="macOS | Linux | Windows" />
   <img src="https://img.shields.io/badge/MCP-Compatible-2563eb" alt="MCP Compatible" />
@@ -45,15 +44,15 @@ Instead of locking you into a single Agent Skill format or prompt hack, **one lo
 
 ## Zero-Clone `npx` & One-Command Setup
 
-The package has **zero runtime dependencies (~299 KB packed, including the prebuilt React + shadcn/ui Workbench)** — run it immediately via `npx` without cloning:
+The package has **zero runtime dependencies (~299 KB packed, including the prebuilt React + shadcn/ui Workbench)** — run it directly from GitHub via `npx` without cloning:
 
 ```bash
-# 1. Register MCP server for Claude Code, Codex & Antigravity (never hardcodes temporary _npx cache paths)
-npx -y @jk-craft/agent-memory install --all
+# 1. Register MCP server for Claude Code, Codex & Antigravity (auto-pins persistent npx spec, never temporary cache)
+npx -y github:jk-craft/agent-memory install --all
 
 # 2. Initialize your project & open the Local Web Review Console
-npx -y @jk-craft/agent-memory init --project my-app
-npx -y @jk-craft/agent-memory ui
+npx -y github:jk-craft/agent-memory init --project my-app
+npx -y github:jk-craft/agent-memory ui
 ```
 
 Or configure any MCP client directly (Claude Code, Codex, Antigravity, Cursor, Windsurf, Claude Desktop):
@@ -63,13 +62,11 @@ Or configure any MCP client directly (Claude Code, Codex, Antigravity, Cursor, W
   "mcpServers": {
     "agent-memory": {
       "command": "npx",
-      "args": ["-y", "@jk-craft/agent-memory", "mcp"]
+      "args": ["-y", "github:jk-craft/agent-memory", "mcp"]
     }
   }
 }
 ```
-
-> Want the latest `main` commit directly from GitHub? Replace `@jk-craft/agent-memory` with `github:jk-craft/agent-memory`.
 
 ### Local Clone + Auto-Install Node.js 24 (`scripts/install.sh`)
 
@@ -96,7 +93,7 @@ cd agent-memory
 # Auto-detect/install Node 24 (fnm / nvm-windows / winget) & register MCP for Claude Code, Codex & Antigravity
 .\scripts\install.ps1 --all
 # Or zero-clone npx registration:
-npx -y @jk-craft/agent-memory install --all
+npx -y github:jk-craft/agent-memory install --all
 ```
 
 ### Connecting Any MCP Client (Cursor, Windsurf, Claude Desktop, etc.)
@@ -234,7 +231,7 @@ Don't rely only on the AI remembering to call `memory_recall`. Attach the lightw
 # Print ready-to-paste ~/.claude/settings.json hook config
 agent-memory hook config --client claude
 # Or with zero-clone npx:
-npx -y @jk-craft/agent-memory hook config --client claude --npx @jk-craft/agent-memory
+npx -y github:jk-craft/agent-memory hook config --client claude --npx github:jk-craft/agent-memory
 ```
 
 ---

@@ -87,7 +87,7 @@ function parseInitArgs(args) {
 }
 
 function formatMcpConfig(client = 'generic', { npxSpec } = {}) {
-  const effectiveSpec = npxSpec || (isNpxCache() ? pkg.name : null)
+  const effectiveSpec = npxSpec || (isNpxCache() ? 'github:jk-craft/agent-memory' : null)
   const command = effectiveSpec ? 'npx' : process.execPath
   const args = effectiveSpec ? ['-y', effectiveSpec, 'mcp'] : [MCP_ENTRY]
   const cliArgs = args.map(a => JSON.stringify(a)).join(' ')

@@ -6,7 +6,7 @@ Thank you for your interest in contributing to **Agent Memory**!
 
 Before submitting a PR, please keep these architectural invariants in mind:
 
-1. **Zero Runtime Dependencies in Root Package**: Root `package.json` must remain dependency-free so `npx -y @jk-craft/agent-memory` stays lightweight (~299 KB) and boots instantly on Node.js 24 (`node:sqlite` + built-in FTS5).
+1. **Zero Runtime Dependencies in Root Package**: Root `package.json` must remain dependency-free so `npx -y github:jk-craft/agent-memory` stays lightweight (~299 KB) and boots instantly on Node.js 24 (`node:sqlite` + built-in FTS5).
 2. **Human-Governed Immutable Memory**: Never auto-publish captured candidates without explicit human review. Memories are leads, not blind truth.
 3. **Zero Secrets on Disk**: Never store webhook URLs, API tokens, or signing secrets in `config.json`. Only store environment variable names (`webhookEnv`, `secretEnv`).
 4. **No Input Echo on Security Errors**: Validation and security errors must never echo raw user inputs, paths, or suspected credentials.

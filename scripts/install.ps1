@@ -27,7 +27,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     '--dry-run' { $DryRun = $true }
     '--no-auto-install' { $NoAutoInstall = $true }
     '--npx' {
-      if ($i + 1 -ge $args.Count) { throw '--npx requires a package spec (e.g. @jk-craft/agent-memory or github:jk-craft/agent-memory)' }
+      if ($i + 1 -ge $args.Count) { throw '--npx requires a package spec (e.g. github:jk-craft/agent-memory)' }
       $i++
       $NpxSpec = $args[$i]
     }
@@ -64,7 +64,7 @@ if (-not ($InstallClaude -or $InstallCodex -or $InstallAntigravity)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($NpxSpec) -and ($RepoRoot -match '[\\/]_npx[\\/]')) {
-  $NpxSpec = '@jk-craft/agent-memory'
+  $NpxSpec = 'github:jk-craft/agent-memory'
 }
 
 function Test-Node24([string]$Bin) {
@@ -205,5 +205,5 @@ if ($InstallAntigravity) {
 
 Write-Host ""
 Write-Host "Done! Next steps:"
-Write-Host "  1. Initialize a project:  npx -y @jk-craft/agent-memory init --project my-app"
-Write-Host "  2. Launch local console:  npx -y @jk-craft/agent-memory ui"
+Write-Host "  1. Initialize a project:  npx -y github:jk-craft/agent-memory init --project my-app"
+Write-Host "  2. Launch local console:  npx -y github:jk-craft/agent-memory ui"

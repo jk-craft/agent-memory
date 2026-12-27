@@ -7,7 +7,6 @@
 
 <p align="center">
   <a href="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml"><img src="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://www.npmjs.com/package/@jk-craft/agent-memory"><img src="https://img.shields.io/npm/v/@jk-craft/agent-memory?color=cb3837&logo=npm" alt="npm version" /></a>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white" alt="Node.js >= 24" />
   <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Linux%20%7C%20Windows-0ea5e9" alt="macOS | Linux | Windows" />
   <img src="https://img.shields.io/badge/MCP-Compatible-2563eb" alt="MCP Compatible" />
@@ -45,15 +44,15 @@
 
 ## 零克隆 `npx` 一键使用
 
-主包**零第三方运行时依赖（含预构建 React + shadcn/ui 工作台仅 ~299 KB）**，无需 `git clone`，直接通过 `npx` 一键运行：
+主包**零第三方运行时依赖（含预构建 React + shadcn/ui 工作台仅 ~299 KB）**，无需 `git clone`，直接通过 GitHub 运行 `npx`：
 
 ```bash
 # 1. 一键为 Claude Code、Codex 与 Antigravity 注册 MCP（自动避免绑定临时缓存路径）
-npx -y @jk-craft/agent-memory install --all
+npx -y github:jk-craft/agent-memory install --all
 
 # 2. 在业务仓库一键初始化 & 启动本地 Web 审核台
-npx -y @jk-craft/agent-memory init --project my-app
-npx -y @jk-craft/agent-memory ui
+npx -y github:jk-craft/agent-memory init --project my-app
+npx -y github:jk-craft/agent-memory ui
 ```
 
 也可以直接在任意 MCP 客户端（Claude Code / Codex / Antigravity / Cursor / Windsurf / Claude Desktop）配置：
@@ -63,13 +62,11 @@ npx -y @jk-craft/agent-memory ui
   "mcpServers": {
     "agent-memory": {
       "command": "npx",
-      "args": ["-y", "@jk-craft/agent-memory", "mcp"]
+      "args": ["-y", "github:jk-craft/agent-memory", "mcp"]
     }
   }
 }
 ```
-
-> 如需直接体验 GitHub `main` 最新提交，可将 `@jk-craft/agent-memory` 替换为 `github:jk-craft/agent-memory`。
 
 ### 本地克隆 + 自动检测下载 Node.js 24（`scripts/install.sh`）
 
@@ -96,7 +93,7 @@ cd agent-memory
 # 自动检测/安装 Node 24（fnm / nvm-windows / winget），并为 Claude Code、Codex 与 Antigravity 注册 MCP
 .\scripts\install.ps1 --all
 # 或零克隆 npx 一键注册：
-npx -y @jk-craft/agent-memory install --all
+npx -y github:jk-craft/agent-memory install --all
 ```
 
 ### 接入其他 MCP 客户端（Cursor / Windsurf / Claude Desktop 等）
@@ -231,7 +228,7 @@ agent-memory drift --project my-app --repo /path/to/repo
 # 一键输出 ~/.claude/settings.json 所需的 Hook 配置
 agent-memory hook config --client claude
 # 或零克隆 npx 方式：
-npx -y @jk-craft/agent-memory hook config --client claude --npx @jk-craft/agent-memory
+npx -y github:jk-craft/agent-memory hook config --client claude --npx github:jk-craft/agent-memory
 ```
 
 ---

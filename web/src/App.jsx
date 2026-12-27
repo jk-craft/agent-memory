@@ -361,7 +361,7 @@ export default function App() {
   })
   const [dryRunResult, setDryRunResult] = useState(null)
   const [newProjectName, setNewProjectName] = useState('')
-  const [npxRepo, setNpxRepo] = useState(() => localStorage.getItem('am_npx_repo') || '@jk-craft/agent-memory')
+  const [npxRepo, setNpxRepo] = useState(() => localStorage.getItem('am_npx_repo') || 'github:jk-craft/agent-memory')
 
   const t = useCallback(key => I18N[lang][key], [lang])
 

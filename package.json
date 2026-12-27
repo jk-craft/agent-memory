@@ -1,5 +1,5 @@
 {
-  "name": "@jk-craft/agent-memory",
+  "name": "agent-memory",
   "version": "3.1.0",
   "description": "Governed long-term project memory (MCP Server + CLI + React/shadcn Local Web Workbench) for Claude Code, OpenAI Codex, Google Antigravity, Cursor, and coding agents",
   "license": "MIT",

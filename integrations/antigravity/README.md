@@ -31,7 +31,7 @@
   "mcpServers": {
     "agent-memory": {
       "command": "npx",
-      "args": ["-y", "@jk-craft/agent-memory", "mcp"]
+      "args": ["-y", "github:jk-craft/agent-memory", "mcp"]
     }
   }
 }

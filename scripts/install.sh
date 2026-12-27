@@ -40,7 +40,7 @@ Client setup (MCP Server — recommended, works without Skill mode):
   --codex                Register MCP server for OpenAI Codex
   --antigravity          Register MCP server for Google Antigravity (~/.gemini/config/mcp_config.json)
   --all                  Register MCP server for Claude Code, OpenAI Codex, and Antigravity (default if none given)
-  --npx SPEC             Register MCP using `npx -y <SPEC> mcp` (e.g. @jk-craft/agent-memory or github:jk-craft/agent-memory)
+  --npx SPEC             Register MCP using `npx -y <SPEC> mcp` (default in npx cache: github:jk-craft/agent-memory)
                          instead of hardcoding a local checkout path (recommended when invoked via npx)
 
 Optional extras:
@@ -78,7 +78,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ "$IN_NPX_CACHE" == true && -z "$NPX_SPEC" ]]; then
-  NPX_SPEC="@jk-craft/agent-memory"
+  NPX_SPEC="github:jk-craft/agent-memory"
   echo "[env] Detected ephemeral npx cache — registering persistent MCP command via: npx -y $NPX_SPEC mcp"
 fi
 
@@ -193,7 +193,7 @@ CLI_SCRIPT="$REPO_ROOT/scripts/cli.cjs"
 
 if [[ "$LINK_CLI" == true ]]; then
   if [[ "$IN_NPX_CACHE" == true || -n "$NPX_SPEC" ]]; then
-    echo "[CLI] Skipping symlink into ephemeral npx cache. For a permanent global command, run: npm i -g ${NPX_SPEC:-@jk-craft/agent-memory}"
+    echo "[CLI] Skipping symlink into ephemeral npx cache. For a permanent global command, run: npm i -g ${NPX_SPEC:-github:jk-craft/agent-memory}"
   else
     BIN_DIR="${HOME}/.local/bin"
     if [[ "$DRY_RUN" == true ]]; then
