@@ -31,27 +31,13 @@ Instead of locking you into a single Agent Skill format or prompt hack, **one lo
 
 ## Architecture (One Core, Multi-Interface)
 
-```mermaid
-flowchart TD
-  subgraph Clients["Interfaces (Choose Any or Combine)"]
-    MCP["MCP Server<br/>Claude Code · Codex · Cursor · Windsurf · Desktop"]
-    UI["Local Web Review Console<br/>agent-memory ui (127.0.0.1)"]
-    CLI["Standalone CLI &amp; Optional Skill<br/>agent-memory init / recall / review"]
-  end
-
-  MCP --> CORE
-  UI --> CORE
-  CLI --> CORE
-
-  subgraph CORE["Governed Local Core (Node.js 24 + SQLite FTS5 / Optional BGE Hybrid)"]
-    R["1. Recall &amp; Assess<br/>(Leads, never blind truth)"] --> C["2. Sanitized Capture<br/>(Blocks PII / secrets)"]
-    C --> D["3. Daily Dream<br/>(Dedup &amp; conflict check)"]
-    D --> H["4. Human Review<br/>(Immutable snapshots + expiry)"]
-    H --> R
-  end
-
-  CORE -. "Optional Plugins" .-> IM["Slack · Teams · Discord · Feishu/Lark<br/>WeCom · DingTalk · Generic Webhook"]
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-en-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-en-light.svg" />
+    <img alt="Agent Memory Architecture — One Core, Multi-Interface" src="docs/assets/architecture-en-light.svg" width="100%" />
+  </picture>
+</p>
 
 ---
 

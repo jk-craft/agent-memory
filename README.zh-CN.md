@@ -31,27 +31,13 @@
 
 ## 整体架构（一核多形态）
 
-```mermaid
-flowchart TD
-  subgraph Clients["多形态入口（可任选或组合使用）"]
-    MCP["标准 MCP Server<br/>Claude Code · Codex · Cursor · Windsurf · Desktop"]
-    UI["本地 Web 可视化审核台<br/>agent-memory ui (127.0.0.1)"]
-    CLI["独立 CLI &amp; 可选 Skill<br/>agent-memory init / recall / review"]
-  end
-
-  MCP --> CORE
-  UI --> CORE
-  CLI --> CORE
-
-  subgraph CORE["受控本地核心（Node.js 24 + SQLite FTS5 / 可选离线 BGE 混合检索）"]
-    R["1. 召回与判别<br/>（记忆仅作线索，防幻觉）"] --> C["2. 脱敏采集<br/>（拦截隐私与凭据）"]
-    C --> D["3. 每日反思<br/>（去重与跨主题核对）"]
-    D --> H["4. 人工审批发布<br/>（不可变快照 + 失效日）"]
-    H --> R
-  end
-
-  CORE -. "可选办公软件插件" .-> IM["Slack · Teams · Discord · 飞书<br/>企业微信 · 钉钉 · 通用 Webhook"]
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-zh-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-zh-light.svg" />
+    <img alt="Agent Memory 整体架构（一核多形态）" src="docs/assets/architecture-zh-light.svg" width="100%" />
+  </picture>
+</p>
 
 ---
 
