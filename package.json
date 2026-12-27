@@ -1,0 +1,62 @@
+{
+  "name": "agent-memory",
+  "version": "3.0.0",
+  "description": "Governed long-term project memory (MCP Server + CLI + React/shadcn Local Web Workbench) for Claude Code, OpenAI Codex, Google Antigravity, Cursor, and coding agents",
+  "license": "MIT",
+  "author": "creativity <https://github.com/jk-craft>",
+  "homepage": "https://github.com/jk-craft/agent-memory#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jk-craft/agent-memory.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jk-craft/agent-memory/issues"
+  },
+  "type": "commonjs",
+  "keywords": [
+    "agent-memory",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agent",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "cursor",
+    "long-term-memory",
+    "sqlite-fts5",
+    "rag"
+  ],
+  "bin": {
+    "agent-memory": "./scripts/cli.cjs",
+    "agent-memory-mcp": "./scripts/mcp.cjs"
+  },
+  "files": [
+    "SKILL.md",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "config.example.json",
+    "agents/",
+    "integrations/",
+    "plugins/",
+    "references/",
+    "scripts/"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "mcp": "node ./scripts/mcp.cjs",
+    "ui": "node ./scripts/ui.cjs",
+    "ui:build": "npm --prefix web run build",
+    "install:mcp": "bash ./scripts/install.sh --all",
+    "install:claude": "bash ./scripts/install.sh --claude",
+    "install:codex": "bash ./scripts/install.sh --codex",
+    "install:antigravity": "bash ./scripts/install.sh --antigravity",
+    "install:skill": "bash ./scripts/install-skill.sh --all"
+  }
+}

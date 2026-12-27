@@ -1,0 +1,10 @@
+.DS_Store
+Thumbs.db
+node_modules/
+web/node_modules/
+.agent-memory/
+runtime/
+*.bak
+*.log
+.env
+.env.*

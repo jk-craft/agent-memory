@@ -1,0 +1,493 @@
+#!/usr/bin/env node
+'use strict'
+
+const readline = require('node:readline')
+
+if (require.main === module && !process.versions.node.startsWith('24.')) {
+  require('./node24.cjs').restart()
+}
+
+const pkg = require('../package.json')
+const { Invalid, check } = require('./storage.cjs')
+const { NotInitialized, initialize, configuration, context } = require('./setup.cjs')
+const { execute, ProjectNotShared } = require('./memory.cjs')
+const { doctor } = require('./doctor.cjs')
+const { listPlugins } = require('../plugins/index.cjs')
+
+const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
+const INSTRUCTIONS = [
+  'Agent Memory provides governed, human-reviewed long-term project memory.',
+  '1. Before analyzing a shared project\'s source code, business rules, architecture decisions, or troubleshooting issues, call `memory_recall` first.',
+  '2. When `memory_recall` returns `HIT`, evaluate every candidate independently (`direct`, `lead`, or `discard`) and call `memory_assess` to retrieve verified quotes & source evidence before citing anything. Always verify against current live code.',
+  '3. Only capture reusable, verified engineering knowledge (never raw chat logs, PII, credentials, or personal preferences) by calling `memory_capture_check` first and then `memory_capture`. Captured items stay in `pending` until explicitly approved via `memory_review` or the local Web UI (`agent-memory ui`).',
+].join('\n')
+
+const TOOLS = [
+  {
+    name: 'memory_recall',
+    description: 'Recall approved project memory before analyzing source code, business rules, architecture decisions, or debugging. Returns HIT, MISS, or SAMPLE.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Shared project name configured in agent-memory.' },
+        query: { type: 'string', description: 'Sanitized keywords, business concept, identifier, or file:line (do not pass raw user prompt or secrets). Omit only for sampling.' },
+        track: { type: 'boolean', description: 'Record anonymized usage metrics (requires prior authorization). Default: false.' },
+      },
+      required: ['project'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_assess',
+    description: 'Submit per-candidate relevance verdicts (direct/lead/discard) for a HIT recall batch and retrieve verified quotes and source locations.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Same project passed to memory_recall.' },
+        query: { type: 'string', description: 'Same query passed to memory_recall.' },
+        batch: { type: 'string', description: 'Batch digest returned by memory_recall.' },
+        usageId: { type: 'string', description: 'Optional usageId returned when memory_recall used track=true.' },
+        decisions: {
+          type: 'array',
+          description: 'Verdict for every returned candidate in the exact recall order.',
+          items: {
+            type: 'object',
+            properties: {
+              memoryId: { type: 'string' },
+              revision: { type: 'integer', minimum: 1 },
+              verdict: { type: 'string', enum: ['direct', 'lead', 'discard'] },
+              reason: { type: 'string', enum: ['answers', 'context', 'object', 'attribute', 'excluded'] },
+              field: { type: 'string', enum: ['condition', 'finding', 'exception'] },
+            },
+            required: ['memoryId', 'revision', 'verdict', 'reason', 'field'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['project', 'query', 'batch', 'decisions'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_feedback',
+    description: 'Record finalized adopted memories (or an explicit user correction) for a tracked recall usageId.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        usageId: { type: 'string' },
+        adopted: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { memoryId: { type: 'string' }, revision: { type: 'integer', minimum: 1 } },
+            required: ['memoryId', 'revision'],
+            additionalProperties: false,
+          },
+        },
+        corrected: {
+          type: 'object',
+          properties: { memoryId: { type: 'string' }, revision: { type: 'integer', minimum: 1 } },
+          required: ['memoryId', 'revision'],
+          additionalProperties: false,
+        },
+      },
+      required: ['project', 'usageId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_capture_check',
+    description: 'Dry-run structure and privacy/secret pre-check for a candidate memory. Does not write to disk.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        topic: { type: 'string', description: 'Stable short identifier (e.g. cache-lease).' },
+        kind: { type: 'string', enum: ['rule', 'diagnostic', 'procedure', 'decision'] },
+        condition: { type: 'string', description: 'When this rule/finding applies (<=160 chars).' },
+        finding: { type: 'string', description: 'Verified conclusion (<=160 chars).' },
+        exception: { type: 'string', description: 'Scope boundaries or exceptions (<=160 chars).' },
+        evidence: { type: 'string', description: 'Single repo-relative file:line (e.g. src/CacheService.java:42).' },
+        aliases: { type: 'array', items: { type: 'string' }, maxItems: 8 },
+        sources: {
+          type: 'array',
+          maxItems: 6,
+          items: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['code', 'document', 'owner'] },
+              ref: { type: 'string' },
+              supports: { type: 'string', enum: ['condition', 'finding', 'exception', 'intent'] },
+            },
+            required: ['type', 'supports'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['project', 'topic', 'kind', 'condition', 'finding', 'exception', 'evidence'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_capture',
+    description: 'Submit a verified, pre-checked candidate memory into the pending review queue (never auto-published).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        topic: { type: 'string' },
+        kind: { type: 'string', enum: ['rule', 'diagnostic', 'procedure', 'decision'] },
+        condition: { type: 'string' },
+        finding: { type: 'string' },
+        exception: { type: 'string' },
+        evidence: { type: 'string' },
+        aliases: { type: 'array', items: { type: 'string' }, maxItems: 8 },
+        sources: {
+          type: 'array',
+          maxItems: 6,
+          items: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['code', 'document', 'owner'] },
+              ref: { type: 'string' },
+              supports: { type: 'string', enum: ['condition', 'finding', 'exception', 'intent'] },
+            },
+            required: ['type', 'supports'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['project', 'topic', 'kind', 'condition', 'finding', 'exception', 'evidence'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_dream',
+    description: 'Consolidate captured candidates into reviewable proposals, deduplicate, and group conflicts by project/topic.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        includeToday: { type: 'boolean', description: 'Include today\'s candidates immediately without finalizing today\'s report.' },
+        day: { type: 'string', description: 'Optional past date YYYY-MM-DD to backfill local report.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_pending',
+    description: 'List pending and historical memory proposals for owner review.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'memory_review',
+    description: 'Apply an explicit owner approval decision (accept, revise, reject, defer, withdraw) to a proposal. Never call without explicit human confirmation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        proposalId: { type: 'string' },
+        proposalDigest: { type: 'string' },
+        memoryId: { type: 'string' },
+        baseRevision: { type: 'integer', minimum: 0 },
+        decision: { type: 'string', enum: ['accept', 'revise', 'reject', 'defer', 'withdraw'] },
+        verifiedEvidence: { type: 'string' },
+        verifiedSources: { type: 'array', items: { type: 'object' } },
+        expiresOn: { type: 'string', description: 'Future expiration date YYYY-MM-DD (required for accept).' },
+        entry: { type: 'object', description: 'Full sanitized replacement candidate (required for revise).' },
+      },
+      required: ['proposalId', 'proposalDigest', 'memoryId', 'baseRevision', 'decision'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_stats',
+    description: 'View anonymized read-only usage statistics (searches, hit rate, adoption rate, corrections) for a given date.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        day: { type: 'string', description: 'Optional YYYY-MM-DD date (defaults to today in AGENT_MEMORY_TIMEZONE, default Asia/Shanghai).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_doctor',
+    description: 'Run read-only environment and workspace diagnostics (Node 24, SQLite FTS5, config, snapshots, optional hybrid & plugins).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        full: { type: 'boolean', description: 'Run full read-only diagnostics including workspace and enabled plugins.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_plugins',
+    description: 'List optional office & IM notification plugins (Slack, Teams, Discord, Feishu, WeCom, DingTalk, Generic Webhook) and their status.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'memory_init',
+    description: 'Initialize a new local agent-memory workspace (only run after explicit user confirmation of scope, projects, and retrieval mode).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scope: { type: 'string', description: 'Environment/workspace scope name (e.g. local, team).' },
+        projects: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'List of shared project names.' },
+        mode: { type: 'string', enum: ['lexical', 'hybrid'], default: 'lexical' },
+        modelVersion: { type: 'string' },
+        modelSha256: { type: 'string' },
+      },
+      required: ['scope', 'projects'],
+      additionalProperties: false,
+    },
+  },
+]
+
+const RESOURCES = [
+  {
+    uri: 'memory://status',
+    name: 'Agent Memory Status',
+    description: 'Read-only runtime health, configured projects, and active workspace summary.',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'memory://plugins',
+    name: 'Optional Office & IM Plugins',
+    description: 'Catalog of optional workplace notification plugins and their enabled state.',
+    mimeType: 'application/json',
+  },
+]
+
+const PROMPTS = [
+  {
+    name: 'project-qa-with-memory',
+    description: 'Answer a project engineering question by recalling verified memory first and cross-checking live code.',
+    arguments: [
+      { name: 'project', description: 'Shared project name', required: true },
+      { name: 'question', description: 'Engineering question to investigate', required: true },
+    ],
+  },
+  {
+    name: 'daily-memory-dream',
+    description: 'Run the daily reflection workflow to organize candidates, detect conflicts, and summarize pending proposals for owner review.',
+    arguments: [],
+  },
+]
+
+function loadCtx() {
+  return context(configuration())
+}
+
+async function callTool(name, args = {}) {
+  check(args && typeof args === 'object' && !Array.isArray(args), '工具参数须为对象')
+  if (name === 'memory_doctor') {
+    return doctor(Boolean(args.full))
+  }
+  if (name === 'memory_plugins') {
+    let cfg = null
+    try { cfg = configuration() } catch {}
+    return { plugins: listPlugins(cfg) }
+  }
+  if (name === 'memory_init') {
+    const payload = {
+      scope: args.scope,
+      projects: args.projects,
+      mode: args.mode || 'lexical',
+      feishu: null,
+      ...(args.modelVersion ? { modelVersion: args.modelVersion } : {}),
+      ...(args.modelSha256 ? { modelSha256: args.modelSha256 } : {}),
+    }
+    return initialize(payload)
+  }
+
+  const ctx = loadCtx()
+  if (name === 'memory_recall') {
+    const cliArgs = ['recall', args.project]
+    if (args.query !== undefined && args.query !== '') cliArgs.push(args.query)
+    if (args.track === true) cliArgs.push('--track')
+    const result = await execute(ctx, cliArgs)
+    result.status = cliArgs.length === 2 ? 'SAMPLE' : result.entries.length ? 'HIT' : 'MISS'
+    if (result.usageId) result.usageStatus = 'recorded'
+    return result
+  }
+  if (name === 'memory_assess') {
+    const payload = {
+      batch: args.batch,
+      decisions: args.decisions,
+      ...(args.usageId !== undefined ? { usageId: args.usageId } : {}),
+    }
+    return execute(ctx, ['assess', args.project, args.query], () => payload)
+  }
+  if (name === 'memory_feedback') {
+    const payload = {
+      usageId: args.usageId,
+      ...(args.adopted !== undefined ? { adopted: args.adopted } : {}),
+      ...(args.corrected !== undefined ? { corrected: args.corrected } : {}),
+    }
+    return execute(ctx, ['feedback', args.project], () => payload)
+  }
+  if (name === 'memory_capture_check') {
+    return execute(ctx, ['capture', '--check'], () => args)
+  }
+  if (name === 'memory_capture') {
+    return execute(ctx, ['capture'], () => args)
+  }
+  if (name === 'memory_dream') {
+    check(!(args.includeToday && args.day), 'includeToday 与 day 不能同时指定')
+    const cliArgs = ['dream']
+    if (args.includeToday) cliArgs.push('--include-today')
+    else if (args.day) cliArgs.push(args.day)
+    return execute(ctx, cliArgs)
+  }
+  if (name === 'memory_pending') {
+    return execute(ctx, ['pending'])
+  }
+  if (name === 'memory_review') {
+    return execute(ctx, ['review'], () => args)
+  }
+  if (name === 'memory_stats') {
+    const cliArgs = args.day ? ['stats', args.day] : ['stats']
+    return execute(ctx, cliArgs)
+  }
+  throw new Invalid('未知 MCP 工具: ' + name)
+}
+
+async function readResource(uri) {
+  if (uri === 'memory://status') {
+    const health = await doctor(true)
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(health, null, 2) }] }
+  }
+  if (uri === 'memory://plugins') {
+    let cfg = null
+    try { cfg = configuration() } catch {}
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify({ plugins: listPlugins(cfg) }, null, 2) }] }
+  }
+  throw new Invalid('未知资源 URI')
+}
+
+function getPrompt(name, args = {}) {
+  if (name === 'project-qa-with-memory') {
+    const project = String(args.project || '<project>')
+    const question = String(args.question || '')
+    return {
+      description: 'Recall verified project memory before analyzing code.',
+      messages: [{
+        role: 'user',
+        content: {
+          type: 'text',
+          text: `Use memory_recall for project "${project}" with sanitized keywords derived from the question below. If HIT, call memory_assess to verify quotes and cross-check live source code before answering:\n\n${question}`,
+        },
+      }],
+    }
+  }
+  if (name === 'daily-memory-dream') {
+    return {
+      description: 'Daily reflection and candidate consolidation workflow.',
+      messages: [{
+        role: 'user',
+        content: {
+          type: 'text',
+          text: 'Run memory_pending and memory_dream (includeToday=true for immediate consolidation), cross-check pending proposals against existing active memories and source evidence, and summarize review recommendations for the project owner without auto-approving.',
+        },
+      }],
+    }
+  }
+  throw new Invalid('未知 Prompt: ' + name)
+}
+
+function sanitizeError(error) {
+  if (error instanceof NotInitialized) return { status: 'NOT_INITIALIZED', message: error.message }
+  if (error instanceof ProjectNotShared) return { status: 'PROJECT_NOT_SHARED', message: error.message }
+  if (error instanceof Invalid) return { status: 'INVALID', message: error.message }
+  return { status: 'RUNTIME_ERROR', message: '记忆操作失败：请检查输入、目录权限、完整性与运行依赖' }
+}
+
+async function handleMessage(msg) {
+  if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') {
+    return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } }
+  }
+  // Notifications have no id and expect no response.
+  if (!Object.hasOwn(msg, 'id') || msg.id === undefined) return null
+
+  const { id, method, params = {} } = msg
+  try {
+    if (method === 'initialize') {
+      const requested = params?.protocolVersion
+      const protocolVersion = SUPPORTED_VERSIONS.includes(requested) ? requested : SUPPORTED_VERSIONS[0]
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion,
+          capabilities: { tools: {}, resources: {}, prompts: {} },
+          serverInfo: { name: pkg.name, version: pkg.version },
+          instructions: INSTRUCTIONS,
+        },
+      }
+    }
+    if (method === 'ping') return { jsonrpc: '2.0', id, result: {} }
+    if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: TOOLS } }
+    if (method === 'tools/call') {
+      const toolName = params?.name
+      if (typeof toolName !== 'string' || !TOOLS.some(t => t.name === toolName)) {
+        return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${toolName}` } }
+      }
+      try {
+        const result = await callTool(toolName, params?.arguments || {})
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], isError: false },
+        }
+      } catch (error) {
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: JSON.stringify(sanitizeError(error), null, 2) }], isError: true },
+        }
+      }
+    }
+    if (method === 'resources/list') return { jsonrpc: '2.0', id, result: { resources: RESOURCES } }
+    if (method === 'resources/read') {
+      const result = await readResource(params?.uri)
+      return { jsonrpc: '2.0', id, result }
+    }
+    if (method === 'prompts/list') return { jsonrpc: '2.0', id, result: { prompts: PROMPTS } }
+    if (method === 'prompts/get') {
+      const result = getPrompt(params?.name, params?.arguments)
+      return { jsonrpc: '2.0', id, result }
+    }
+    return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } }
+  } catch (error) {
+    const info = sanitizeError(error)
+    return { jsonrpc: '2.0', id, error: { code: -32602, message: info.message } }
+  }
+}
+
+function startServer(input = process.stdin, output = process.stdout) {
+  const rl = readline.createInterface({ input, crlfDelay: Infinity })
+  let chain = Promise.resolve()
+  rl.on('line', line => {
+    const trimmed = line.trim()
+    if (!trimmed) return
+    chain = chain.then(async () => {
+      let msg
+      try {
+        msg = JSON.parse(trimmed)
+      } catch {
+        output.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n')
+        return
+      }
+      const reply = await handleMessage(msg)
+      if (reply) output.write(JSON.stringify(reply) + '\n')
+    }).catch(() => {})
+  })
+  return rl
+}
+
+if (require.main === module) {
+  startServer()
+}
+
+module.exports = { TOOLS, RESOURCES, PROMPTS, handleMessage, callTool, startServer }

@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }} · Node 24)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Run full test suite
+        run: npm test
+
+      - name: Verify npm pack tarball & npx-safe boot
+        run: |
+          TMP="$(mktemp -d)"
+          TARBALL="$(npm pack --pack-destination "$TMP" --silent)"
+          TAR_PATH="$TMP/$TARBALL"
+          if tar -tzf "$TAR_PATH" | grep -q "^package/tests/"; then
+            echo "ERROR: tests/ must not be included in published tarball" >&2
+            exit 1
+          fi
+          if tar -tzf "$TAR_PATH" | grep -q "^package/\.agent-memory"; then
+            echo "ERROR: local .agent-memory data must not be included in published tarball" >&2
+            exit 1
+          fi
+          tar -tzf "$TAR_PATH" | grep -q "^package/scripts/hybrid/lock.json$"
+          tar -tzf "$TAR_PATH" | grep -q "^package/scripts/ui-dist/index.html$"
+          mkdir -p "$TMP/unpacked" "$TMP/work"
+          tar -xzf "$TAR_PATH" --strip-components=1 -C "$TMP/unpacked"
+          cd "$TMP/work"
+          node "$TMP/unpacked/scripts/cli.cjs" --version
+          node "$TMP/unpacked/scripts/cli.cjs" init --scope ci --project demo
+          node "$TMP/unpacked/scripts/cli.cjs" doctor --full
+          node "$TMP/unpacked/scripts/cli.cjs" plugins
+          rm -rf "$TMP"
+
+  web-build:
+    name: Verify Web Workbench Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install web deps & build bundle
+        run: |
+          npm --prefix web ci
+          npm run ui:build

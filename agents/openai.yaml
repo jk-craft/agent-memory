@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Memory"
+  short_description: "Governed long-term project memory with human review for coding agents"
+  default_prompt: "Use $agent-memory to recall verified project rules before analyzing code, and capture reusable verified findings for owner review."

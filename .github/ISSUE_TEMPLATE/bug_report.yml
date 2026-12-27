@@ -1,0 +1,37 @@
+name: Bug Report
+description: Report a bug in recall, MCP server, CLI, Web Workbench, or IM plugins
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Retrieval / Recall Engine
+        - MCP Server (agent-memory-mcp)
+        - Local Web Workbench (agent-memory ui)
+        - CLI / Auto-Recall Hook
+        - Git PR Sync (export / import)
+        - Office & IM Plugins (Feishu / WeCom / DingTalk / Slack / Teams / Discord / Webhook)
+        - Installer / npx
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and expected behavior. Do NOT paste real secrets, tokens, or private code.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction
+      description: Exact command, query, or anonymized memory fixture to reproduce the issue.
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "macOS 15 / Ubuntu 24.04 · Node v24.x · Claude Code / Codex / Antigravity"
+    validations:
+      required: true

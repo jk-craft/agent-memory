@@ -1,0 +1,232 @@
+#!/usr/bin/env node
+'use strict'
+
+const path = require('node:path')
+const { spawnSync } = require('node:child_process')
+
+if (require.main === module && !process.versions.node.startsWith('24.')) {
+  require('./node24.cjs').restart()
+}
+
+const pkg = require('../package.json')
+const { Invalid } = require('./storage.cjs')
+const { initialize, configuration, context, NotInitialized } = require('./setup.cjs')
+const { main: memoryMain, ProjectNotShared } = require('./memory.cjs')
+const { runPromptHook, formatHookConfig, readStdinText } = require('./hook.cjs')
+const { exportMemories, importMemories } = require('./git-sync.cjs')
+
+const MCP_ENTRY = path.resolve(__dirname, 'mcp.cjs')
+const UI_ENTRY = path.resolve(__dirname, 'ui.cjs')
+const INSTALL_SCRIPT = path.resolve(__dirname, 'install.sh')
+
+function isNpxCache(filePath = __dirname) {
+  return /[/\\]_npx[/\\]/.test(filePath)
+}
+
+function helpText() {
+  return `agent-memory v${pkg.version} — Governed long-term project memory (MCP + CLI + Local Web UI)
+
+Usage:
+  agent-memory mcp                              Start standard MCP server over stdio (Claude Code / Codex / Cursor / etc.)
+  agent-memory ui [--port 3456] [--no-open]     Launch local Web Review & Explorer Console (127.0.0.1 only)
+  agent-memory init [--scope local] [--project demo] [--mode lexical]
+                                                Initialize workspace memory without crafting JSON manually
+  agent-memory install [--all|--claude|--codex|--antigravity] [--npx <spec>] [--with-skill] [--with-hybrid] [--dry-run]
+                                                Auto-detect/install Node 24 and register MCP for Claude Code, Codex & Antigravity
+  agent-memory mcp-config [--client claude|codex|antigravity|cursor|generic] [--npx <spec>]
+                                                Print ready-to-use MCP configuration for your AI client
+  agent-memory hook prompt [--project <name>] [--limit 3] [--format claude|text]
+                                                Auto-recall relevant leads on UserPromptSubmit hook
+  agent-memory hook config [--client claude] [--npx <spec>]
+                                                Print Claude Code UserPromptSubmit hook config
+  agent-memory export [--out .agent-memory-shared] [--project <name>]
+                                                Export active memories as clean Git-diffable files for PR sharing
+  agent-memory import [--from .agent-memory-shared] [--approve] [--project <name>]
+                                                Import memories from a Git-shared directory (pending by default)
+  agent-memory doctor [--full]                  Run read-only environment & workspace diagnostics
+  agent-memory plugins                          List optional office/IM notification plugins
+  agent-memory recall <project> [query] [--track]
+  agent-memory assess <project> <query>         (reads JSON from stdin)
+  agent-memory feedback <project>               (reads JSON from stdin)
+  agent-memory capture [--check]                (reads JSON from stdin)
+  agent-memory dream [--include-today | YYYY-MM-DD]
+  agent-memory pending
+  agent-memory review                           (reads JSON from stdin)
+  agent-memory stats [YYYY-MM-DD]
+  agent-memory setup [--init | --configure | --install-offline | --install-online]
+  agent-memory notify [--connectors] [--dry-run]
+`
+}
+
+function parseInitArgs(args) {
+  let scope = 'local'
+  let mode = 'lexical'
+  const projects = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (arg === '--scope' && args[i + 1]) { scope = args[++i]; continue }
+    if (arg === '--mode' && args[i + 1]) { mode = args[++i]; continue }
+    if ((arg === '--project' || arg === '--projects') && args[i + 1]) {
+      for (const p of args[++i].split(',')) {
+        const clean = p.trim()
+        if (clean) projects.push(clean)
+      }
+      continue
+    }
+    throw new Invalid('不支持的 init 参数: ' + arg)
+  }
+  if (!projects.length) {
+    const base = path.basename(process.cwd()).replace(/[^a-zA-Z0-9_.-]/g, '')
+    projects.push(base && /^[a-zA-Z0-9]/.test(base) ? base.slice(0, 64) : 'demo')
+  }
+  return { scope, projects: [...new Set(projects)], mode, feishu: null }
+}
+
+function formatMcpConfig(client = 'generic', { npxSpec } = {}) {
+  const effectiveSpec = npxSpec || (isNpxCache() ? pkg.name : null)
+  const command = effectiveSpec ? 'npx' : process.execPath
+  const args = effectiveSpec ? ['-y', effectiveSpec, 'mcp'] : [MCP_ENTRY]
+  const cliArgs = args.map(a => JSON.stringify(a)).join(' ')
+
+  if (client === 'codex') {
+    return [
+      `# Add to ~/.codex/config.toml (or run: codex mcp add agent-memory -- ${JSON.stringify(command)} ${cliArgs})`,
+      '[mcp_servers.agent-memory]',
+      `command = ${JSON.stringify(command)}`,
+      `args = [${args.map(a => JSON.stringify(a)).join(', ')}]`,
+    ].join('\n')
+  }
+  if (client === 'claude') {
+    return [
+      '# Run in terminal:',
+      `claude mcp add -s user agent-memory -- ${JSON.stringify(command)} ${cliArgs}`,
+      '',
+      '# Or add to ~/.claude.json / .mcp.json:',
+      JSON.stringify({ mcpServers: { 'agent-memory': { command, args } } }, null, 2),
+    ].join('\n')
+  }
+  if (client === 'antigravity') {
+    return [
+      '# Add to ~/.gemini/config/mcp_config.json:',
+      JSON.stringify({ mcpServers: { 'agent-memory': { command, args } } }, null, 2),
+    ].join('\n')
+  }
+  return JSON.stringify({ mcpServers: { 'agent-memory': { command, args } } }, null, 2)
+}
+
+async function runCli(args = process.argv.slice(2)) {
+  const [cmd, ...rest] = args
+  if (!cmd || cmd === '-h' || cmd === '--help' || cmd === 'help') {
+    console.log(helpText())
+    return
+  }
+  if (cmd === '-v' || cmd === '--version') {
+    console.log(pkg.version)
+    return
+  }
+  if (cmd === 'mcp') {
+    require('./mcp.cjs').startServer()
+    return
+  }
+  if (cmd === 'ui') {
+    const child = spawnSync(process.execPath, [UI_ENTRY, ...rest], { stdio: 'inherit' })
+    process.exitCode = child.status ?? 0
+    return
+  }
+  if (cmd === 'install') {
+    const child = spawnSync('bash', [INSTALL_SCRIPT, ...rest], { stdio: 'inherit' })
+    process.exitCode = child.status ?? 0
+    return
+  }
+  if (cmd === 'init') {
+    const config = parseInitArgs(rest)
+    const result = initialize(config)
+    console.log(JSON.stringify({ ...result, scope: config.scope, projects: config.projects, mode: config.mode }, null, 2))
+    return
+  }
+  if (cmd === 'mcp-config') {
+    let client = 'generic'
+    let npxSpec = null
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === '--client' && rest[i + 1]) { client = rest[++i]; continue }
+      if (rest[i] === '--npx' && rest[i + 1]) { npxSpec = rest[++i]; continue }
+      throw new Invalid('不支持的 mcp-config 参数: ' + rest[i])
+    }
+    console.log(formatMcpConfig(client, { npxSpec }))
+    return
+  }
+  if (cmd === 'hook') {
+    const [sub, ...hookArgs] = rest
+    if (sub === 'prompt') {
+      let project = null
+      let limit = 3
+      let format = 'claude'
+      for (let i = 0; i < hookArgs.length; i++) {
+        if (hookArgs[i] === '--project' && hookArgs[i + 1]) { project = hookArgs[++i]; continue }
+        if (hookArgs[i] === '--limit' && hookArgs[i + 1]) { limit = Number(hookArgs[++i]); continue }
+        if (hookArgs[i] === '--format' && hookArgs[i + 1]) { format = hookArgs[++i]; continue }
+        throw new Invalid('不支持的 hook prompt 参数: ' + hookArgs[i])
+      }
+      const out = await runPromptHook({ rawInput: readStdinText(), project, limit, format })
+      if (out) console.log(out)
+      return
+    }
+    if (sub === 'config') {
+      let client = 'claude'
+      let npxSpec = null
+      for (let i = 0; i < hookArgs.length; i++) {
+        if (hookArgs[i] === '--client' && hookArgs[i + 1]) { client = hookArgs[++i]; continue }
+        if (hookArgs[i] === '--npx' && hookArgs[i + 1]) { npxSpec = hookArgs[++i]; continue }
+        throw new Invalid('不支持的 hook config 参数: ' + hookArgs[i])
+      }
+      console.log(formatHookConfig({ client, npxSpec }))
+      return
+    }
+    throw new Invalid('hook 仅支持 prompt 或 config 子命令')
+  }
+  if (cmd === 'export') {
+    let outDir = '.agent-memory-shared'
+    let project = null
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === '--out' && rest[i + 1]) { outDir = rest[++i]; continue }
+      if (rest[i] === '--project' && rest[i + 1]) { project = rest[++i]; continue }
+      throw new Invalid('不支持的 export 参数: ' + rest[i])
+    }
+    const ctx = context(configuration())
+    console.log(JSON.stringify(exportMemories(ctx, { outDir, project }), null, 2))
+    return
+  }
+  if (cmd === 'import') {
+    let fromDir = '.agent-memory-shared'
+    let approve = false
+    let project = null
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === '--from' && rest[i + 1]) { fromDir = rest[++i]; continue }
+      if (rest[i] === '--approve') { approve = true; continue }
+      if (rest[i] === '--project' && rest[i + 1]) { project = rest[++i]; continue }
+      throw new Invalid('不支持的 import 参数: ' + rest[i])
+    }
+    const ctx = context(configuration())
+    console.log(JSON.stringify(await importMemories(ctx, { fromDir, approve, project }), null, 2))
+    return
+  }
+  const result = await memoryMain(args)
+  console.log(JSON.stringify(result))
+}
+
+if (require.main === module) {
+  runCli().catch(error => {
+    const message = error instanceof Invalid ? error.message : '记忆操作失败：请检查输入、目录权限、完整性与运行依赖'
+    if (process.argv[2] === 'recall') {
+      let status = 'RUNTIME_ERROR'
+      if (error instanceof NotInitialized) status = 'NOT_INITIALIZED'
+      if (error instanceof ProjectNotShared) status = 'PROJECT_NOT_SHARED'
+      console.error(JSON.stringify({ status, message }))
+    } else {
+      console.error(message)
+    }
+    process.exitCode = 1
+  })
+}
+
+module.exports = { parseInitArgs, formatMcpConfig, isNpxCache, runCli }
