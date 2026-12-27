@@ -9,6 +9,10 @@ const { openEmbedding } = require('./embedding.cjs')
 
 const DEFAULT_LIMIT = 5
 const INDEX_VERSION = 2
+const MAX_CACHED_INDEXES = 16
+const STALE_TMP_MS = 5 * 60 * 1000
+const STALE_INDEX_GRACE_MS = 60 * 1000
+const INDEX_FILE = /^[a-f0-9]{64}\.sqlite$/
 const NFS_MAGIC = 0x6969
 const RRF_K = 60
 const MMR_WEIGHT = 0.75
@@ -550,6 +554,43 @@ async function run(options, action) {
   }
 }
 
+/** 清理过期的本地临时 SQLite 索引与残留 .tmp 文件，保护并发读写宽限期内的快照文件。 */
+function pruneStaleIndexes(dir, keepNames = new Set(), { maxKeep = MAX_CACHED_INDEXES, exact = false, graceMs = STALE_INDEX_GRACE_MS } = {}) {
+  let removed = 0
+  try {
+    const now = Date.now()
+    const sqliteFiles = []
+    for (const name of fs.readdirSync(dir)) {
+      const full = path.join(dir, name)
+      const stat = fs.lstatSync(full, { throwIfNoEntry: false })
+      if (!stat || !stat.isFile()) continue
+      if (name.endsWith('.tmp') && now - stat.mtimeMs > STALE_TMP_MS) {
+        try { fs.rmSync(full, { force: true }); removed++ } catch {}
+        continue
+      }
+      if (!INDEX_FILE.test(name)) continue
+      if (keepNames.has(name)) continue
+      const ageMs = now - stat.mtimeMs
+      if (exact && ageMs >= graceMs) {
+        try { fs.rmSync(full, { force: true }); removed++ } catch {}
+      } else if (!exact) {
+        sqliteFiles.push({ full, mtimeMs: stat.mtimeMs, ageMs })
+      }
+    }
+    if (!exact && sqliteFiles.length > Math.max(0, maxKeep - keepNames.size)) {
+      sqliteFiles.sort((a, b) => b.mtimeMs - a.mtimeMs)
+      const budget = Math.max(0, maxKeep - keepNames.size)
+      for (const item of sqliteFiles.slice(budget)) {
+        if (item.ageMs < graceMs) continue
+        try { fs.rmSync(item.full, { force: true }); removed++ } catch {}
+      }
+    }
+  } catch {
+    // 清理为尽力而为，不阻断主检索路径。
+  }
+  return removed
+}
+
 /** 调用方先排除失效和撤回记录。带检索词时在返回副本附加匹配依据，total 为截断前候选数。 */
 async function recall(entries, project, query = '', options) {
   return run(options, async context => {
@@ -561,10 +602,12 @@ async function recall(entries, project, query = '', options) {
       return { total: records.length, entries: records.slice(0, limit), mode }
     }
     const digest = fingerprint(records, options)
-    const file = path.join(dir, `${digest}.sqlite`)
+    const fileName = `${digest}.sqlite`
+    const file = path.join(dir, fileName)
     let db = cached(file, digest, records.length, Boolean(engine))
     if (!db) {
       await build(file, digest, records, engine, options.vectors)
+      pruneStaleIndexes(dir, new Set([fileName]))
       db = cached(file, digest, records.length, Boolean(engine))
     }
     try {
@@ -576,15 +619,19 @@ async function recall(entries, project, query = '', options) {
   })
 }
 
-/** 逐项目重建当前可用快照；旧指纹文件不参与召回，由 Pod 临时目录生命周期回收。 */
+/** 逐项目重建当前可用快照，并回收不再活跃的旧指纹索引文件。 */
 async function reindex(entries, options) {
   return run(options, async ({ dir, mode, engine }) => {
     checkExtension(engine)
     const groups = Map.groupBy(entries, item => item.project)
+    const activeFiles = new Set()
     for (const records of groups.values()) {
       const digest = fingerprint(records, options)
-      await build(path.join(dir, `${digest}.sqlite`), digest, records, engine, options.vectors)
+      const fileName = `${digest}.sqlite`
+      activeFiles.add(fileName)
+      await build(path.join(dir, fileName), digest, records, engine, options.vectors)
     }
+    pruneStaleIndexes(dir, activeFiles, { exact: true })
     return { status: 'indexed', total: entries.length, projects: groups.size, mode }
   })
 }
@@ -739,4 +786,4 @@ function explainMatch(entry, query) {
   }
 }
 
-module.exports = { recall, reindex, materialize, checkExtension, indexDirectory, explainMatch }
+module.exports = { recall, reindex, materialize, checkExtension, indexDirectory, explainMatch, pruneStaleIndexes }

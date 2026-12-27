@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { isDeepStrictEqual } = require('node:util')
+const { isFsRoot, reserveExclusiveFile, writeNoFollow } = require('./fs-safe.cjs')
 
 const TIMEOUT_MS = 30000
 const MAX_OUTPUT = 64 * 1024
@@ -45,7 +46,7 @@ function prepare(input, { stateDir, agentId, feishu }) {
   const prefix = `https://${domain}/docx/`
   if (typeof reportUrl !== 'string' || !reportUrl.startsWith(prefix) || !TOKEN.test(reportUrl.slice(prefix.length))) throw new Error()
   if (!['string', 'number'].includes(typeof agentId) || !AGENT_ID.test(String(agentId))) throw new Error()
-  if (!path.isAbsolute(stateDir) || stateDir === path.parse(stateDir).root || !fs.lstatSync(stateDir).isDirectory()) throw new Error()
+  if (!path.isAbsolute(stateDir) || isFsRoot(stateDir) || !fs.lstatSync(stateDir).isDirectory()) throw new Error()
 
   const reviewUrl = `https://${domain}/base/${reviewBaseToken}?table=${reviewTableId}`
   const text = `【${appName}】${day}｜Agent 每日记忆进化报告\n${summary}\n日报：${reportUrl}\n审核：${reviewUrl}`
@@ -187,17 +188,7 @@ function previous(file) {
 
 // 先持久化独占占位。进程中断、并发、写回失败都不得把“可能已发”恢复为“未发”。
 function reserve({ file, stateDir }) {
-  if (process.platform === 'win32') {
-    fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600, flush: true })
-    return
-  }
-  const dir = fs.openSync(stateDir, 'r')
-  try {
-    fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600, flush: true })
-    fs.fsyncSync(dir)
-  } finally {
-    fs.closeSync(dir)
-  }
+  reserveExclusiveFile(file, stateDir, { mode: 0o600 })
 }
 
 async function messageApi(args, { input, dryRun = false } = {}) {
@@ -254,7 +245,7 @@ async function notify(input, options) {
   }
   try {
     await sendVerified(job, identity)
-    fs.writeFileSync(file, SENT, { flag: fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW || 0), flush: true })
+    writeNoFollow(file, SENT)
     return { day, status: 'sent' }
   } catch {
     return { day, status: 'unknown' }

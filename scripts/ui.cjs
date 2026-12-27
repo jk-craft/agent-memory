@@ -13,7 +13,7 @@ if (require.main === module && !process.versions.node.startsWith('24.')) {
 
 const pkg = require('../package.json')
 const { Invalid, check, clock, queryText, snapshot } = require('./storage.cjs')
-const { NotInitialized, initialize, configure, configuration, context, instance } = require('./setup.cjs')
+const { NotInitialized, initialize, configure, updateProjects, configuration, context, instance } = require('./setup.cjs')
 const { execute, ProjectNotShared } = require('./memory.cjs')
 const { explainMatch } = require('./retrieval.cjs')
 const { doctor } = require('./doctor.cjs')
@@ -86,8 +86,9 @@ function buildSnippets() {
   }
 }
 
-async function getOverview() {
-  const health = await doctor(true)
+const DOCTOR_CACHE_TTL_MS = 30 * 1000
+
+async function getOverview(cache) {
   let cfg = null
   let initialized = false
   try {
@@ -95,6 +96,18 @@ async function getOverview() {
     initialized = true
   } catch (error) {
     if (!(error instanceof NotInitialized)) throw error
+  }
+  const now = Date.now()
+  let health
+  if (cache && cache.doctor && now - cache.doctorAt < DOCTOR_CACHE_TTL_MS && cache.doctorInit === initialized) {
+    health = cache.doctor
+  } else {
+    health = await doctor(true)
+    if (cache) {
+      cache.doctor = health
+      cache.doctorAt = now
+      cache.doctorInit = initialized
+    }
   }
   const inst = instance()
   const plugins = listPlugins(cfg)
@@ -114,8 +127,19 @@ async function getOverview() {
   const proposals = await execute(ctx, ['pending'])
   let stats = null
   try { stats = await execute(ctx, ['stats']) } catch {}
+  const driftKey = `${snap.version || 'empty'}:${ctx.today}:${ctx.projects.join(',')}`
   let drift = null
-  try { drift = checkDrift(ctx) } catch {}
+  if (cache && cache.drift && cache.driftKey === driftKey) {
+    drift = cache.drift
+  } else {
+    try {
+      drift = checkDrift(ctx)
+      if (cache) {
+        cache.drift = drift
+        cache.driftKey = driftKey
+      }
+    } catch {}
+  }
   return {
     initialized: true,
     version: pkg.version,
@@ -130,7 +154,7 @@ async function getOverview() {
     connectors: Array.isArray(cfg.connectors) ? cfg.connectors : [],
     connectorHealth: inspectConnectors(Array.isArray(cfg.connectors) ? cfg.connectors : []),
     feishuCliEnabled: Boolean(cfg.feishu),
-    gitShared: inspectSharedDir(ctx),
+    gitShared: inspectSharedDir(ctx, { confineToWorkDir: true }),
     drift,
     modelPresets,
     snippets,
@@ -151,6 +175,13 @@ function loadUiHtml(csrfToken) {
 function createServer({ port = 3456 } = {}) {
   const csrfToken = randomBytes(32).toString('hex')
   const html = loadUiHtml(csrfToken)
+  const cache = { doctor: null, doctorAt: 0, doctorInit: null, drift: null, driftKey: null }
+  const invalidateCache = () => {
+    cache.doctor = null
+    cache.doctorAt = 0
+    cache.drift = null
+    cache.driftKey = null
+  }
 
   const server = http.createServer(async (req, res) => {
     const addr = server.address()
@@ -186,15 +217,32 @@ function createServer({ port = 3456 } = {}) {
 
     try {
       if (req.method === 'GET' && pathname === '/api/overview') {
-        return sendJson(res, 200, await getOverview())
+        return sendJson(res, 200, await getOverview(cache))
+      }
+      if (req.method === 'POST' && pathname === '/api/doctor') {
+        invalidateCache()
+        const health = await doctor(true)
+        cache.doctor = health
+        cache.doctorAt = Date.now()
+        return sendJson(res, 200, health)
       }
       if (req.method === 'POST' && pathname === '/api/init') {
         const body = await readBody(req)
-        return sendJson(res, 200, initialize(body))
+        const resInit = initialize(body)
+        invalidateCache()
+        return sendJson(res, 200, resInit)
       }
       if (req.method === 'POST' && pathname === '/api/configure') {
         const body = await readBody(req)
-        return sendJson(res, 200, configure(body))
+        const resCfg = configure(body)
+        invalidateCache()
+        return sendJson(res, 200, resCfg)
+      }
+      if (req.method === 'POST' && pathname === '/api/projects') {
+        const body = await readBody(req)
+        const resProj = updateProjects(body?.projects)
+        invalidateCache()
+        return sendJson(res, 200, resProj)
       }
       if (req.method === 'POST' && pathname === '/api/capture/check') {
         const body = await readBody(req)
@@ -289,29 +337,42 @@ function createServer({ port = 3456 } = {}) {
       if (req.method === 'POST' && pathname === '/api/drift') {
         const body = await readBody(req)
         const ctx = context(configuration())
-        return sendJson(res, 200, checkDrift(ctx, {
+        const resDrift = checkDrift(ctx, {
           project: body.project && body.project !== 'all' ? body.project : null,
           repoPath: typeof body.repoPath === 'string' && body.repoPath.trim() ? body.repoPath.trim() : null,
-        }))
+        })
+        if (!body.project && !body.repoPath) {
+          const snap = snapshot(ctx)
+          cache.drift = resDrift
+          cache.driftKey = `${snap.version || 'empty'}:${ctx.today}:${ctx.projects.join(',')}`
+        }
+        return sendJson(res, 200, resDrift)
       }
       if (req.method === 'POST' && pathname === '/api/git/status') {
         const body = await readBody(req)
         const ctx = context(configuration())
-        return sendJson(res, 200, inspectSharedDir(ctx, { dir: body.dir || '.agent-memory-shared' }))
+        return sendJson(res, 200, inspectSharedDir(ctx, { dir: body.dir || '.agent-memory-shared', confineToWorkDir: true }))
       }
       if (req.method === 'POST' && pathname === '/api/export') {
         const body = await readBody(req)
         const ctx = context(configuration())
-        return sendJson(res, 200, exportMemories(ctx, { outDir: body.outDir || '.agent-memory-shared', project: body.project && body.project !== 'all' ? body.project : null }))
+        return sendJson(res, 200, exportMemories(ctx, {
+          outDir: body.outDir || '.agent-memory-shared',
+          project: body.project && body.project !== 'all' ? body.project : null,
+          confineToWorkDir: true,
+        }))
       }
       if (req.method === 'POST' && pathname === '/api/import') {
         const body = await readBody(req)
         const ctx = context(configuration())
-        return sendJson(res, 200, await importMemories(ctx, {
+        const resImp = await importMemories(ctx, {
           fromDir: body.fromDir || '.agent-memory-shared',
           approve: Boolean(body.approve),
           project: body.project && body.project !== 'all' ? body.project : null,
-        }))
+          confineToWorkDir: true,
+        })
+        invalidateCache()
+        return sendJson(res, 200, resImp)
       }
       if (req.method === 'POST' && pathname === '/api/notify/dry-run') {
         const body = await readBody(req)

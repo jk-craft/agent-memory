@@ -6,6 +6,7 @@ const path = require('node:path')
 const childProcess = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { DAY_MS, NAME, SHA, Invalid, check, clock, digest, folder, read, save } = require('./storage.cjs')
+const { isFsRoot, withWriteLockSync } = require('./fs-safe.cjs')
 
 const { validateFeishu } = require('./notify.cjs')
 const { validateConnectors } = require('../plugins/index.cjs')
@@ -37,7 +38,7 @@ function instance() {
   const agentId = resolveAgentId()
   check(typeof agentId === 'string' && NAME.test(agentId), 'Agent 身份无效，请检查 AGENT_MEMORY_AGENT_ID')
   const workDir = resolveWorkDir()
-  check(path.isAbsolute(workDir) && workDir !== path.parse(workDir).root && fs.realpathSync(workDir) === workDir, '工作根无效')
+  check(path.isAbsolute(workDir) && !isFsRoot(workDir) && fs.realpathSync(workDir) === workDir, '工作根无效')
   return { agentId, workDir }
 }
 function validateConfig(config) {
@@ -101,23 +102,48 @@ function configure(patch) {
   const fields = Object.keys(patch)
   const editable = ['mode', 'modelName', 'modelVersion', 'modelSha256', 'feishu', 'connectors']
   check(fields.length && fields.every(key => editable.includes(key)), '仅可调整检索模式、模型、飞书或可选插件配置')
-  const { file, original, config } = loadConfig()
-  const next = { ...config, ...patch }
-  if (patch.mode === 'lexical') {
-    check(!Object.hasOwn(patch, 'modelName') && !Object.hasOwn(patch, 'modelVersion') && !Object.hasOwn(patch, 'modelSha256'), '切回全文时请省略模型字段')
-    delete next.modelName
-    delete next.modelVersion
-    delete next.modelSha256
-  }
-  validateConfig(next)
-  context(next)
-  const body = serialize(next)
-  if (require('node:util').isDeepStrictEqual(config, next)) return { status: 'unchanged' }
-  const backup = 'config.' + randomUUID() + '.bak'
-  fs.writeFileSync(path.join(path.dirname(file), backup), original, { flag: 'wx', mode: CONFIG_MODE, flush: true })
-  check(read(file, MAX_CONFIG).equals(original), '配置已变化，停止更新')
-  save(file, body, CONFIG_MODE)
-  return { status: 'configured', backup }
+  const { file } = loadConfig()
+  return withWriteLockSync(path.join(path.dirname(file), 'state'), () => {
+    const { original, config } = loadConfig()
+    const next = { ...config, ...patch }
+    if (patch.mode === 'lexical') {
+      check(!Object.hasOwn(patch, 'modelName') && !Object.hasOwn(patch, 'modelVersion') && !Object.hasOwn(patch, 'modelSha256'), '切回全文时请省略模型字段')
+      delete next.modelName
+      delete next.modelVersion
+      delete next.modelSha256
+    }
+    validateConfig(next)
+    context(next)
+    const body = serialize(next)
+    if (require('node:util').isDeepStrictEqual(config, next)) return { status: 'unchanged' }
+    const backup = 'config.' + randomUUID() + '.bak'
+    fs.writeFileSync(path.join(path.dirname(file), backup), original, { flag: 'wx', mode: CONFIG_MODE, flush: true })
+    check(read(file, MAX_CONFIG).equals(original), '配置已变化，停止更新')
+    save(file, body, CONFIG_MODE)
+    return { status: 'configured', backup }
+  })
+}
+/** 供本地人工控制台显式管理共享项目白名单（与 CLI configure 隔离，保留原样备份与写锁）。 */
+function updateProjects(projects) {
+  check(Array.isArray(projects) && projects.length > 0, '共享项目清单至少保留一个项目')
+  const cleaned = [...new Set(projects.map(p => {
+    check(typeof p === 'string' && NAME.test(p.trim()), '项目名须为合法英文标识（最多 64 位）')
+    return p.trim()
+  }))]
+  const { file } = loadConfig()
+  return withWriteLockSync(path.join(path.dirname(file), 'state'), () => {
+    const { original, config } = loadConfig()
+    const next = { ...config, projects: cleaned }
+    validateConfig(next)
+    context(next)
+    const body = serialize(next)
+    if (require('node:util').isDeepStrictEqual(config, next)) return { status: 'unchanged', projects: cleaned }
+    const backup = 'config.' + randomUUID() + '.bak'
+    fs.writeFileSync(path.join(path.dirname(file), backup), original, { flag: 'wx', mode: CONFIG_MODE, flush: true })
+    check(read(file, MAX_CONFIG).equals(original), '配置已变化，停止更新')
+    save(file, body, CONFIG_MODE)
+    return { status: 'updated', projects: cleaned, backup }
+  })
 }
 /** 仅在负责人确认后初始化。工作根与 Agent 身份不接受输入覆盖。 */
 function initialize(input) {
@@ -138,7 +164,7 @@ function context(config, now = Date.now()) {
   check(typeof scope === 'string' && NAME.test(scope) && typeof agentId === 'string' && NAME.test(agentId), '环境或 Agent 无效')
   check(Array.isArray(projects) && projects.length && projects.every(p => typeof p === 'string' && NAME.test(p)), '未配置共享项目')
   check(['lexical', 'hybrid'].includes(mode), '须明确选择检索模式')
-  check(path.isAbsolute(workDir) && workDir !== path.parse(workDir).root && fs.realpathSync(workDir) === workDir, '工作根无效')
+  check(path.isAbsolute(workDir) && !isFsRoot(workDir) && fs.realpathSync(workDir) === workDir, '工作根无效')
   const preset = getModelPreset(config.modelName || DEFAULT_MODEL)
   check(Boolean(preset), '不支持的模型预设')
   const root = path.join(workDir, '.agent-memory', scope, agentId)
@@ -244,5 +270,5 @@ function setup(ctx, install) {
     return { status: 'installed', runtime: RUNTIME, modelInstalled: false }
   } finally { fs.rmSync(staging, { recursive: true, force: true }) }
 }
-module.exports = { NotInitialized, initialize, configure, configuration, context, checkWorkspace, verifyModel, setup,
+module.exports = { NotInitialized, initialize, configure, updateProjects, configuration, context, checkWorkspace, verifyModel, setup,
   instance, resolveAgentId, resolveWorkDir, verifyWeights, verifyDependencies, RUNTIME }

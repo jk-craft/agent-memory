@@ -2,7 +2,8 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
-const { createHash, randomUUID } = require('node:crypto')
+const { createHash } = require('node:crypto')
+const { readNoFollow, syncDir, atomicWrite, withWriteLock } = require('./fs-safe.cjs')
 
 const DAY_MS = 86400000
 const MAX_INPUT = 4096
@@ -154,32 +155,11 @@ function folder(root, ...parts) {
   return current
 }
 function read(file, max = MAX_SNAPSHOT) {
-  const stat = fs.lstatSync(file)
-  check(stat.isFile() && stat.size <= max, '文件类型或大小异常')
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0))
-  try {
-    return fs.readFileSync(fd)
-  } finally {
-    fs.closeSync(fd)
-  }
+  return readNoFollow(file, max, msg => { throw new Invalid(msg) })
 }
-function syncDir(dir) {
-  if (process.platform === 'win32') return
-  const fd = fs.openSync(dir, 'r')
-  try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
-}
-// 同目录发布。正式快照只由授权流程串行发布，rename 不是跨主机锁。
+// 同目录原子发布。配合跨进程写锁串行化多端并发发布。
 function save(file, body, mode = 0o640) {
-  check(Buffer.byteLength(body) <= MAX_SNAPSHOT, '文件超过单份快照上限')
-  const temp = `${file}.${randomUUID()}.tmp`
-  try {
-    fs.writeFileSync(temp, body, { flag: 'wx', mode, flush: true })
-    fs.chmodSync(temp, mode)
-    fs.renameSync(temp, file)
-    syncDir(path.dirname(file))
-  } finally {
-    fs.rmSync(temp, { force: true })
-  }
+  atomicWrite(file, body, { mode, maxBytes: MAX_SNAPSHOT, onTooLarge: msg => { throw new Invalid(msg) } })
 }
 function capture(ctx, input, option) {
   check(option === undefined || option === '--check', 'capture 仅支持 --check')
@@ -226,29 +206,31 @@ function snapshot(ctx) {
 }
 const VECTOR_BYTES = 512 * Float32Array.BYTES_PER_ELEMENT
 async function publish(ctx, previous, next) {
-  const records = previous.records.filter(r => r.memoryId !== next.memoryId).concat(next)
-  const body = JSON.stringify(records)
-  const meta = { scope: ctx.scope, agentId: ctx.agentId, parent: previous.version, memories: digest(body) }
-  let data
-  // 撤回必须能在模型不可用时生效，后续索引按有效条目重建。
-  const vecBytes = ctx.vectorBytes || VECTOR_BYTES
-  if (ctx.mode === 'hybrid' && !next.withdrawn) {
-    const { materialize } = require('./retrieval.cjs')
-    data = await materialize(records, { ...ctx, vectors: previous.vectors, changed: next.memoryId })
-    check(data.length === records.length * vecBytes, '向量维度异常')
-    meta.vectors = digest(data)
-    meta.model = ctx.modelVersion
-  }
-  const manifest = JSON.stringify(meta)
-  const version = digest(manifest)
-  const dir = folder(ctx.root, 'snapshots', version)
-  save(path.join(dir, 'memories.json'), body)
-  if (data) save(path.join(dir, 'embeddings.bin'), data)
-  save(path.join(dir, 'manifest.json'), manifest)
-  syncDir(path.dirname(dir))
-  check(pointer(ctx.root) === previous.version, '正式版本已变化，停止发布')
-  save(path.join(ctx.root, 'CURRENT'), version)
-  return version
+  return withWriteLock(path.join(ctx.root, 'state'), async () => {
+    const records = previous.records.filter(r => r.memoryId !== next.memoryId).concat(next)
+    const body = JSON.stringify(records)
+    const meta = { scope: ctx.scope, agentId: ctx.agentId, parent: previous.version, memories: digest(body) }
+    let data
+    // 撤回必须能在模型不可用时生效，后续索引按有效条目重建。
+    const vecBytes = ctx.vectorBytes || VECTOR_BYTES
+    if (ctx.mode === 'hybrid' && !next.withdrawn) {
+      const { materialize } = require('./retrieval.cjs')
+      data = await materialize(records, { ...ctx, vectors: previous.vectors, changed: next.memoryId })
+      check(data.length === records.length * vecBytes, '向量维度异常')
+      meta.vectors = digest(data)
+      meta.model = ctx.modelVersion
+    }
+    const manifest = JSON.stringify(meta)
+    const version = digest(manifest)
+    const dir = folder(ctx.root, 'snapshots', version)
+    save(path.join(dir, 'memories.json'), body)
+    if (data) save(path.join(dir, 'embeddings.bin'), data)
+    save(path.join(dir, 'manifest.json'), manifest)
+    syncDir(path.dirname(dir))
+    check(pointer(ctx.root) === previous.version, '正式版本已变化，停止发布')
+    save(path.join(ctx.root, 'CURRENT'), version)
+    return version
+  })
 }
 
 module.exports = { DAY_MS, MAX_INPUT, NAME, SHA, Invalid, UnsafeContent, check, clock, validDate, digest, text, queryText, candidate,

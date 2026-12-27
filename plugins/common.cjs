@@ -3,6 +3,7 @@
 const { createHmac } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
+const { reserveExclusiveFile, writeNoFollow } = require('../scripts/fs-safe.cjs')
 
 const ENV_NAME = /^[A-Z][A-Z0-9_]{1,63}$/
 const CONNECTOR_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/
@@ -75,21 +76,11 @@ function previousStatus(file) {
 }
 
 function reserveStatus(file, stateDir) {
-  if (process.platform === 'win32') {
-    fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600, flush: true })
-    return
-  }
-  const dir = fs.openSync(stateDir, 'r')
-  try {
-    fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600, flush: true })
-    fs.fsyncSync(dir)
-  } finally {
-    fs.closeSync(dir)
-  }
+  reserveExclusiveFile(file, stateDir, { mode: 0o600 })
 }
 
 function markSent(file) {
-  fs.writeFileSync(file, SENT, { flag: fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW || 0), flush: true })
+  writeNoFollow(file, SENT)
 }
 
 async function defaultTransport(url, { method = 'POST', headers = {}, body } = {}) {

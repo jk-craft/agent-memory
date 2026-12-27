@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.1 (Architecture Hardening: Cross-Process Write Lock, Unified Safe FS, Workbench Speedup & Modular React Frontend)
+- **修复工作台共享项目清单管理（`POST /api/projects`）**：新增人工控制台专用的 `updateProjects()`（[scripts/setup.cjs](scripts/setup.cjs)），与 CLI `configure()` 安全白名单隔离，同时保留原样 `.bak` 备份与跨进程写锁，修复工作台「接入与自检」页签增删共享项目报错的问题。
+- **跨进程写锁与统一安全 I/O 原语（`scripts/fs-safe.cjs`）**：收敛原本分散在 `storage.cjs`、`notify.cjs`、`plugins/common.cjs` 中的跨平台原子写、目录刷盘、无跟随读写与独占占位锁；新增支持同进程重入与僵尸锁自动回收的 `withWriteLock` / `withWriteLockSync`，保护 `publish`、`review`、`dream`、`configure`、`updateProjects` 与 `git import` 多端并发安全。
+- **工作台性能优化、临时索引 GC 与 Web 导出沙箱**：
+  - `GET /api/overview` 对 `doctor(true)`（30s TTL，变更即失效）与 `checkDrift`（按快照版本缓存）做服务端缓存，并新增 `POST /api/doctor` 按需触发全量自检，避免每次按钮刷新反复加载混合检索模型或外调 CLI。
+  - `scripts/retrieval.cjs` 新增 `pruneStaleIndexes()`，在召回建库与 `reindex` 后自动清理超过并发宽限期的过期 SQLite 索引与残留 `.tmp` 文件。
+  - Web 控制台 `POST /api/export` / `POST /api/import` / `POST /api/git/status` 强制启用 `confineToWorkDir: true`，禁止浏览器 API 越界读写工作区外目录。
+- **前端工程模块化重构**：将原 2,053 行单体 `web/src/App.jsx` 拆分为 `web/src/i18n.js`、`MemoryPrimitives.jsx`、`ReviseDialog.jsx` 及 5 个独立 Tab 组件（`ReviewTab`、`MemoriesTab`、`CaptureTab`、`SyncPluginsTab`、`SetupTab`），保持单文件零依赖构建输出不变。
+
 ## 3.1.0 (Evidence Drift Detection, Cross-Platform Windows Support & Public Anti-Hallucination Benchmark)
 - **代码证据漂移检测（`scripts/drift.cjs`）**：新增只读证据漂移引擎，逐条核验生效记忆的 `file:line` 主证据及附加来源引用，精准识别 `verified`（附近命中代码符号）、`shifted`（自动定位新行号 `suggestedLine` 与 `lineDelta`）、`out_of_range`、`missing` 及 14 天临期提醒（`expiringSoon`），并打通 CLI（`agent-memory drift`）、第 13 个 MCP Tool（`memory_drift`）、`doctor --full` 摘要以及本地 React 工作台（`POST /api/drift` 与卡片内联告警/仅看漂移筛选）。
 - **跨平台完整支持 Windows**：重构 `setup.cjs` / `storage.cjs` / `retrieval.cjs` / `notify.cjs` / `node24.cjs` / `cli.cjs` 消除 `/tmp`、`process.getuid()`、POSIX 目录 `fsync` 等平台假设；新增 Windows PowerShell 安装脚本 [`scripts/install.ps1`](scripts/install.ps1)（支持 `fnm` / `nvm-windows` / `winget` 自动装 Node 24 与 Claude Code / Codex / Antigravity MCP 注册）；GitHub Actions CI 矩阵扩展至 **`ubuntu-latest` + `macos-latest` + `windows-latest`** 三端全覆盖。
