@@ -14,10 +14,12 @@ const { initialize, configuration, context, NotInitialized } = require('./setup.
 const { main: memoryMain, ProjectNotShared } = require('./memory.cjs')
 const { runPromptHook, formatHookConfig, readStdinText } = require('./hook.cjs')
 const { exportMemories, importMemories } = require('./git-sync.cjs')
+const { checkDrift } = require('./drift.cjs')
 
 const MCP_ENTRY = path.resolve(__dirname, 'mcp.cjs')
 const UI_ENTRY = path.resolve(__dirname, 'ui.cjs')
 const INSTALL_SCRIPT = path.resolve(__dirname, 'install.sh')
+const INSTALL_PS1 = path.resolve(__dirname, 'install.ps1')
 
 function isNpxCache(filePath = __dirname) {
   return /[/\\]_npx[/\\]/.test(filePath)
@@ -44,6 +46,8 @@ Usage:
   agent-memory import [--from .agent-memory-shared] [--approve] [--project <name>]
                                                 Import memories from a Git-shared directory (pending by default)
   agent-memory doctor [--full]                  Run read-only environment & workspace diagnostics
+  agent-memory drift [--project <name>] [--repo <path>]
+                                                Check active memories for evidence file/line drift against live code
   agent-memory plugins                          List optional office/IM notification plugins
   agent-memory recall <project> [query] [--track]
   agent-memory assess <project> <query>         (reads JSON from stdin)
@@ -134,8 +138,27 @@ async function runCli(args = process.argv.slice(2)) {
     return
   }
   if (cmd === 'install') {
+    if (process.platform === 'win32') {
+      const psBin = spawnSync('pwsh', ['--version'], { stdio: 'ignore' }).status === 0 ? 'pwsh' : 'powershell.exe'
+      const child = spawnSync(psBin, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', INSTALL_PS1, ...rest], { stdio: 'inherit' })
+      process.exitCode = child.status ?? 0
+      return
+    }
     const child = spawnSync('bash', [INSTALL_SCRIPT, ...rest], { stdio: 'inherit' })
     process.exitCode = child.status ?? 0
+    return
+  }
+  if (cmd === 'drift') {
+    let project = null
+    let repoPath = null
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === '--project' && rest[i + 1]) { project = rest[++i]; continue }
+      if (rest[i] === '--repo' && rest[i + 1]) { repoPath = rest[++i]; continue }
+      throw new Invalid('不支持的 drift 参数: ' + rest[i])
+    }
+    const ctx = context(configuration())
+    const result = checkDrift(ctx, { project, repoPath })
+    console.log(JSON.stringify(result, null, 2))
     return
   }
   if (cmd === 'init') {

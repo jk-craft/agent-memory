@@ -3,6 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { execute } = require('../scripts/memory.cjs')
 const { context } = require('../scripts/setup.cjs')
@@ -16,7 +17,7 @@ const direct = { ...item, verdict: 'direct', reason: 'answers', field: 'exceptio
 const query = entry.aliases[0]
 
 async function fixture(t) {
-  const workDir = fs.realpathSync(fs.mkdtempSync('/tmp/usage-test-'))
+  const workDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-test-')))
   t.after(() => fs.rmSync(workDir, { recursive: true, force: true }))
   const options = { workDir, agentId: '1', scope: 'eval', projects: ['demo', 'other'], mode: 'lexical' }
   const at = now => ({ ...context(options, Date.parse(now)), indexDir: path.join(workDir, 'index') })
@@ -71,7 +72,7 @@ test('只读查询、校验失败与抽样不留事件；同词两次检索独�
   assert.deepEqual(snapshot(ctx), before)
   for (const name of fs.readdirSync(path.join(root, ctx.today))) {
     const file = path.join(root, ctx.today, name)
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+    if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600)
     const body = fs.readFileSync(file, 'utf8')
     for (const hidden of [query, entry.exception, entry.evidence, a.batch, 'reason', 'quote']) assert.ok(!body.includes(hidden))
   }
@@ -187,7 +188,7 @@ test('损坏或目录链接明确报告不可用，不泄露原文、不冒充�
   assert.equal(report.proposals.length, 1)
   assert.deepEqual(report.usage, { status: 'unavailable' })
   fs.renameSync(root, root + '-old')
-  fs.symlinkSync(root + '-old', root)
+  fs.symlinkSync(root + '-old', root, process.platform === 'win32' ? 'junction' : undefined)
   const result = await recall()
   assert.equal(result.usageStatus, 'unavailable')
   assert.ok(result.batch && !result.usageId)

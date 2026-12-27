@@ -1,6 +1,7 @@
 'use strict'
 
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -15,7 +16,7 @@ const before = Date.parse('2026-01-01T15:59:59Z')
 const after = before + 1000
 const expiresOn = '2026-01-04'
 async function fixture(t) {
-  const workDir = fs.realpathSync(fs.mkdtempSync('/tmp/agent-memory-lifecycle-'))
+  const workDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-memory-lifecycle-')))
   t.after(() => fs.rmSync(workDir, { recursive: true, force: true }))
   const config = { scope: 'sandbox', workDir,
     projects: ['demo', 'other'], agentId: '77', mode: 'lexical' }
@@ -303,11 +304,13 @@ test('单账号可写工作根支持采集和整理，不自动批准，不依�
   const { proposals } = await run(['dream'])
   assert.equal(proposals[0].status, 'pending')
   assert.equal((await query()).total, 0)
-  for (const dir of [ctx.root, path.join(ctx.root, 'candidates'), path.join(ctx.root, 'candidates', ctx.yesterday)]) {
-    assert.equal(fs.statSync(dir).mode & 0o2020, 0)
+  if (process.platform !== 'win32') {
+    for (const dir of [ctx.root, path.join(ctx.root, 'candidates'), path.join(ctx.root, 'candidates', ctx.yesterday)]) {
+      assert.equal(fs.statSync(dir).mode & 0o2020, 0)
+    }
   }
   fs.renameSync(path.join(ctx.root, 'pending'), path.join(ctx.root, 'old'))
-  fs.symlinkSync(path.join(ctx.root, 'old'), path.join(ctx.root, 'pending'))
+  fs.symlinkSync(path.join(ctx.root, 'old'), path.join(ctx.root, 'pending'), process.platform === 'win32' ? 'junction' : undefined)
   await assert.rejects(run(['pending']), /目录异常/)
 })
 
@@ -375,6 +378,6 @@ test('链接目录不允许采集，已变更提案不能生效', async t => {
   const file = path.join(ctx.root, 'pending', `${item.proposalId}.json`)
   save(file, JSON.stringify({ ...item, entry: { ...item.entry, finding: '修改' } }))
   await assert.rejects(review(item), /已变化/)
-  fs.symlinkSync(ctx.workDir, path.join(ctx.root, 'candidates', ctx.today))
+  fs.symlinkSync(ctx.workDir, path.join(ctx.root, 'candidates', ctx.today), process.platform === 'win32' ? 'junction' : undefined)
   await assert.rejects(run(['capture'], example), /链接/)
 })

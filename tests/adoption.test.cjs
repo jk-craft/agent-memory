@@ -3,6 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { execute } = require('../scripts/memory.cjs')
 const { publish, snapshot, identity, Invalid } = require('../scripts/storage.cjs')
@@ -40,7 +41,7 @@ const SAMPLES = [
 ]
 
 async function fixture(t) {
-  const workDir = fs.realpathSync(fs.mkdtempSync('/tmp/adoption-test-'))
+  const workDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'adoption-test-')))
   t.after(() => fs.rmSync(workDir, { recursive: true, force: true }))
   const ctx = { ...context({ workDir, projects: [project, 'other'], agentId: '1', scope: 'test', mode: 'lexical' }),
     indexDir: path.join(workDir, 'index') }

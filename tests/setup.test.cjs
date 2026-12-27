@@ -31,7 +31,7 @@ test('首次初始化绑定运行实例，后续进程自动定位且重复初�
   assert.equal(result.status, 0, result.stderr)
   const content = fs.readFileSync(file, 'utf8')
   assert.deepEqual(JSON.parse(content), { ...initial, agentId: env.AGENT_CONFIG_ID, workDir: env.CLAUDE_WORK_DIR })
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600)
   assert.equal(run(['pending']).status, 0)
   assert.equal(run(['setup']).status, 0)
   assert.equal(run(init, { ...initial, projects: ['other'] }).status, 1)
@@ -90,9 +90,11 @@ test('多环境必须明确指定，指定错误不回退，路径与配置必�
   const config = JSON.parse(fs.readFileSync(file))
   fs.writeFileSync(file, JSON.stringify({ ...config, scope: 'other' }))
   assert.match(run(['pending']).stderr, /配置与当前实例不符/)
-  fs.renameSync(file, file + '.bak')
-  fs.symlinkSync(file + '.bak', file)
-  assert.equal(run(['pending']).status, 1)
+  if (process.platform !== 'win32') {
+    fs.renameSync(file, file + '.bak')
+    fs.symlinkSync(file + '.bak', file)
+    assert.equal(run(['pending']).status, 1)
+  }
 })
 
 test('初始化拒绝跨环境、覆盖身份、未知字段、无效飞书配置和未确认的检索模式', t => {
@@ -124,7 +126,9 @@ test('configure 仅更新模型或完整的飞书对象，原样备份、不触�
   assert.equal(first.status, 0, first.stderr)
   assert.doesNotMatch(first.stdout, /ou_person/)
   const backup = path.join(root, JSON.parse(first.stdout).backup)
-  for (const target of [backup, file]) assert.equal(fs.statSync(target).mode & 0o777, 0o600)
+  if (process.platform !== 'win32') {
+    for (const target of [backup, file]) assert.equal(fs.statSync(target).mode & 0o777, 0o600)
+  }
   assert.deepEqual(fs.readFileSync(backup), old)
   assert.equal(JSON.parse(run(configure, { feishu }).stdout).status, 'unchanged')
   assert.equal(run(configure, hybrid).status, 0)

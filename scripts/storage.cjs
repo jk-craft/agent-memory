@@ -156,7 +156,7 @@ function folder(root, ...parts) {
 function read(file, max = MAX_SNAPSHOT) {
   const stat = fs.lstatSync(file)
   check(stat.isFile() && stat.size <= max, '文件类型或大小异常')
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0))
   try {
     return fs.readFileSync(fd)
   } finally {
@@ -164,6 +164,7 @@ function read(file, max = MAX_SNAPSHOT) {
   }
 }
 function syncDir(dir) {
+  if (process.platform === 'win32') return
   const fd = fs.openSync(dir, 'r')
   try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
 }

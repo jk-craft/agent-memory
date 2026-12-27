@@ -124,6 +124,17 @@ const I18N = {
     doctorDesc: 'Read-only runtime check and supported offline embedding presets.',
     checksOk: 'ALL CHECKS OK',
     checksIssues: 'ISSUES',
+    driftTitle: 'Evidence Drift Check',
+    driftRepoPlaceholder: 'Source repo path (blank = workspace root)',
+    driftCheckBtn: 'Check Drift',
+    driftOnly: 'Drifted Only',
+    driftVerified: 'Evidence Verified',
+    driftShifted: 'Line Shifted',
+    driftOutOfRange: 'Out of Range',
+    driftMissing: 'File Missing',
+    driftExpiring: 'Expiring Soon',
+    driftSuggested: 'Suggested line',
+    driftCleanNote: 'All active memories match live source files.',
   },
   zh: {
     dream: '整理待审',
@@ -232,6 +243,17 @@ const I18N = {
     doctorDesc: '只读核验 Node 24、SQLite FTS5、时区与离线向量模型预设。',
     checksOk: '全部正常',
     checksIssues: '存在异常',
+    driftTitle: '代码证据漂移检测',
+    driftRepoPlaceholder: '源码仓库路径（留空默认检测当前工作区）',
+    driftCheckBtn: '检测代码漂移',
+    driftOnly: '仅看漂移项',
+    driftVerified: '证据有效',
+    driftShifted: '行号偏移',
+    driftOutOfRange: '行号越界',
+    driftMissing: '文件缺失',
+    driftExpiring: '即将过期',
+    driftSuggested: '建议定位至第',
+    driftCleanNote: '当前全部有效记忆均与本地源码匹配。',
   },
 }
 
@@ -311,10 +333,13 @@ export default function App() {
   const [reviseForm, setReviseForm] = useState(null)
   const [reviseCheckMsg, setReviseCheckMsg] = useState(null)
 
-  // Recall search state
+  // Recall search & Evidence drift state
   const [recallProject, setRecallProject] = useState('all')
   const [recallQuery, setRecallQuery] = useState('')
   const [recallResults, setRecallResults] = useState(null)
+  const [driftReport, setDriftReport] = useState(null)
+  const [driftRepoPath, setDriftRepoPath] = useState('')
+  const [driftOnly, setDriftOnly] = useState(false)
   const searchInputRef = useRef(null)
 
   // Capture form state
@@ -336,7 +361,7 @@ export default function App() {
   })
   const [dryRunResult, setDryRunResult] = useState(null)
   const [newProjectName, setNewProjectName] = useState('')
-  const [npxRepo, setNpxRepo] = useState(() => localStorage.getItem('am_npx_repo') || 'github:jk-craft/agent-memory')
+  const [npxRepo, setNpxRepo] = useState(() => localStorage.getItem('am_npx_repo') || '@jk-craft/agent-memory')
 
   const t = useCallback(key => I18N[lang][key], [lang])
 
@@ -571,6 +596,19 @@ export default function App() {
     await executeRecall(recallProject, queryText)
   }
 
+  const handleCheckDrift = async () => {
+    const res = await runAction(
+      () => apiFetch('/api/drift', {
+        project: recallProject === 'all' ? null : recallProject,
+        repoPath: driftRepoPath.trim() || null,
+      }),
+      r => (lang === 'zh'
+        ? `漂移检测完成：有效 ${r.summary.verified}，漂移 ${r.summary.driftedTotal}`
+        : `Drift check done: ${r.summary.verified} verified, ${r.summary.driftedTotal} drifted`),
+    )
+    if (res) setDriftReport(res)
+  }
+
   const buildCaptureEntry = () => {
     const aliases = capForm.aliases.split(',').map(s => s.trim()).filter(Boolean)
     return {
@@ -766,13 +804,26 @@ export default function App() {
         : t('noTracked')
     : t('noTracked')
 
+  const activeDrift = driftReport || state?.drift || null
+  const driftById = useMemo(
+    () => new Map((activeDrift?.items || []).map(item => [item.memoryId, item])),
+    [activeDrift],
+  )
+
   const scopedActiveMemories = useMemo(() => {
     const all = state?.active || []
     if (!recallProject || recallProject === 'all') return all
     return all.filter(m => m.project === recallProject)
   }, [state, recallProject])
 
-  const displayedMemories = recallResults ? recallResults.entries : scopedActiveMemories
+  const displayedMemories = useMemo(() => {
+    const list = recallResults ? recallResults.entries : scopedActiveMemories
+    if (!driftOnly) return list
+    return list.filter(m => {
+      const d = driftById.get(m.memoryId)
+      return d && d.status !== 'verified'
+    })
+  }, [recallResults, scopedActiveMemories, driftOnly, driftById])
 
   const quickQueries = useMemo(() => {
     const chips = []
@@ -1160,6 +1211,63 @@ export default function App() {
                   )}
                 </Card>
 
+                {activeDrift && (
+                  <Card className="p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <FileCode2 className="h-3.5 w-3.5 text-muted-foreground" />
+                        <span className="font-medium text-foreground">{t('driftTitle')}</span>
+                        <Badge variant="success" className="text-[10.5px]">
+                          {t('driftVerified')}: {activeDrift.summary.verified}
+                        </Badge>
+                        {activeDrift.summary.shifted > 0 && (
+                          <Badge variant="warning" className="text-[10.5px]">
+                            {t('driftShifted')}: {activeDrift.summary.shifted}
+                          </Badge>
+                        )}
+                        {activeDrift.summary.outOfRange > 0 && (
+                          <Badge variant="destructive" className="text-[10.5px]">
+                            {t('driftOutOfRange')}: {activeDrift.summary.outOfRange}
+                          </Badge>
+                        )}
+                        {activeDrift.summary.missing > 0 && (
+                          <Badge variant="destructive" className="text-[10.5px]">
+                            {t('driftMissing')}: {activeDrift.summary.missing}
+                          </Badge>
+                        )}
+                        {activeDrift.summary.expiringSoon > 0 && (
+                          <Badge variant="warning" className="text-[10.5px]">
+                            {t('driftExpiring')}: {activeDrift.summary.expiringSoon}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Input
+                          value={driftRepoPath}
+                          onChange={e => setDriftRepoPath(e.target.value)}
+                          placeholder={t('driftRepoPlaceholder')}
+                          className="h-7 w-56 font-mono text-[11px]"
+                        />
+                        <Button type="button" variant="outline" size="sm" className="h-7 text-[11px]" disabled={busy} onClick={handleCheckDrift}>
+                          <RefreshCw className="h-3 w-3" />
+                          {t('driftCheckBtn')}
+                        </Button>
+                        {activeDrift.summary.driftedTotal > 0 && (
+                          <Button
+                            type="button"
+                            variant={driftOnly ? 'default' : 'outline'}
+                            size="sm"
+                            className="h-7 text-[11px]"
+                            onClick={() => setDriftOnly(v => !v)}
+                          >
+                            {t('driftOnly')} ({activeDrift.summary.driftedTotal})
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                )}
+
                 {recallResults && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
                     <div className="flex flex-wrap items-center gap-2">
@@ -1215,6 +1323,16 @@ export default function App() {
                       const sourceLabels = t('sourceLabels')
                       const fieldLabels = t('fieldLabels')
                       const readableSources = (m.match?.sources || []).map(s => sourceLabels[s] || s)
+                      const driftItem = driftById.get(m.memoryId)
+                      const driftBadge = driftItem ? (
+                        driftItem.status === 'verified'
+                          ? { variant: 'success', text: t('driftVerified') }
+                          : driftItem.status === 'shifted'
+                            ? { variant: 'warning', text: driftItem.suggestedLine ? `${t('driftShifted')} → L${driftItem.suggestedLine}` : t('driftShifted') }
+                            : driftItem.status === 'out_of_range'
+                              ? { variant: 'destructive', text: t('driftOutOfRange') }
+                              : { variant: 'destructive', text: t('driftMissing') }
+                      ) : null
 
                       return (
                         <Card key={m.memoryId} className="overflow-hidden">
@@ -1226,6 +1344,14 @@ export default function App() {
                               </span>
                               <Badge variant="info">{m.kind}</Badge>
                               <Badge variant="outline">rev {m.revision}</Badge>
+                              {driftBadge && (
+                                <Badge variant={driftBadge.variant} className="text-[10.5px]">{driftBadge.text}</Badge>
+                              )}
+                              {driftItem?.expiringSoon && (
+                                <Badge variant="warning" className="text-[10.5px]">
+                                  {t('driftExpiring')} ({driftItem.daysUntilExpiry}d)
+                                </Badge>
+                              )}
                               {m.match && (
                                 <Badge variant="success">
                                   {readableSources.join(' + ')}
@@ -1245,6 +1371,19 @@ export default function App() {
                           </div>
 
                           <div className="p-4 space-y-3">
+                            {driftItem && driftItem.status !== 'verified' && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/35 bg-amber-500/[0.08] px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                                <span className="flex items-center gap-1.5">
+                                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                                  <span>{driftItem.reason}</span>
+                                </span>
+                                {driftItem.suggestedLine && (
+                                  <span className="font-mono font-medium">
+                                    {lang === 'zh' ? `${t('driftSuggested')} ${driftItem.suggestedLine} 行` : `${t('driftSuggested')}: L${driftItem.suggestedLine}`}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             {uiMatch && (uiMatch.matchedFields.length > 0 || matchedTerms.length > 0) && (
                               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
                                 {uiMatch.matchedFields.length > 0 && (

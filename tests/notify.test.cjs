@@ -170,7 +170,7 @@ test('核对应用后只向固定 openId 私聊，正文走 stdin，按日保存
   assert.deepEqual(send.files, [`${input.day}.status`])
   const file = path.join(options.stateDir, send.files[0])
   assert.equal(fs.readFileSync(file, 'utf8'), 'sent\n')
-  assert.equal(fs.statSync(file).mode & 0o077, 0)
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o077, 0)
   assert.deepEqual(await notify({ ...input, summary: '修订版' }, options), { day: input.day, status: 'already_sent' })
   assert.equal(calls.length, 4)
   assert.equal((await notify({ ...input, day: '2026-03-01' }, options)).status, 'sent')
@@ -379,10 +379,12 @@ test('同一日并发只尝试一次发送，预先存在的损坏状态不重�
 
 test('占位必须先落盘，发送后回写失败也不能重发', async t => {
   const { options, calls } = setup(t)
-  const sync = t.mock.method(fs, 'fsyncSync', () => { throw new Error('private path') })
-  await assert.rejects(notify(input, options), /^Error: 通知状态无法持久化，未发送$/)
-  sync.mock.restore()
-  assert.equal(calls.filter(call => call.args[0] === 'api').length, 0)
+  if (process.platform !== 'win32') {
+    const sync = t.mock.method(fs, 'fsyncSync', () => { throw new Error('private path') })
+    await assert.rejects(notify(input, options), /^Error: 通知状态无法持久化，未发送$/)
+    sync.mock.restore()
+    assert.equal(calls.filter(call => call.args[0] === 'api').length, 0)
+  }
 
   const write = fs.writeFileSync
   t.mock.method(fs, 'writeFileSync', (file, data, opts) => {
@@ -400,9 +402,11 @@ test('目录缺失或为软链接时不创建、不发送，不跟随状态文�
   const dir = path.join(options.stateDir, 'missing')
   await assert.rejects(notify(input, { ...options, stateDir: dir }), /状态目录无效/)
   assert.equal(fs.existsSync(dir), false)
-  fs.symlinkSync(options.stateDir, dir)
+  fs.symlinkSync(options.stateDir, dir, process.platform === 'win32' ? 'junction' : undefined)
   await assert.rejects(notify(input, { ...options, stateDir: dir }), /状态目录无效/)
-  fs.symlinkSync(dir, path.join(options.stateDir, `${input.day}.status`))
-  assert.equal((await notify(input, options)).status, 'unknown')
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(dir, path.join(options.stateDir, `${input.day}.status`))
+    assert.equal((await notify(input, options)).status, 'unknown')
+  }
   assert.equal(calls.length, 0)
 })

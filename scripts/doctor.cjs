@@ -9,6 +9,7 @@ const { checkExtension, indexDirectory } = require('./retrieval.cjs')
 const { openVector, openEmbedding } = require('./embedding.cjs')
 const { inspectFeishu } = require('./notify.cjs')
 const { inspectConnectors } = require('../plugins/index.cjs')
+const { checkDrift } = require('./drift.cjs')
 
 function basic() {
   const db = new DatabaseSync(':memory:')
@@ -105,6 +106,14 @@ async function doctor(full) {
   })
   if (result.workspace) {
     result.snapshot = probe(issues, '请核查 CURRENT 和快照完整性', () => snapshot(ctx))
+    if (result.snapshot) {
+      try {
+        const d = checkDrift(ctx)
+        result.drift = { total: d.total, ...d.summary }
+      } catch {
+        result.drift = null
+      }
+    }
   }
   result.localIndex = probe(issues, '本地索引目录异常或位于 NFS', () => {
     const parent = indexDirectory(ctx.indexDir, true)

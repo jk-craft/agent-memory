@@ -31,10 +31,10 @@
   "mcpServers": {
     "agent-memory": {
       "command": "npx",
-      "args": ["-y", "github:jk-craft/agent-memory", "mcp"]
+      "args": ["-y", "@jk-craft/agent-memory", "mcp"]
     }
   }
 }
 ```
 
-配置完成后，在 Antigravity 顶部菜单 **Additional Options (...) → MCP Servers** 中即可看到 `agent-memory` 及其 12 个 MCP 工具（`memory_recall`、`memory_assess`、`memory_capture`、`memory_dream`、`memory_review` 等）。
+配置完成后，在 Antigravity 顶部菜单 **Additional Options (...) → MCP Servers** 中即可看到 `agent-memory` 及其 13 个 MCP 工具（`memory_recall`、`memory_assess`、`memory_capture`、`memory_dream`、`memory_review`、`memory_drift` 等）。

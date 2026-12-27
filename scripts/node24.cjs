@@ -32,6 +32,33 @@ function findNode() {
   const explicit = probeNode24(process.env.AGENT_MEMORY_NODE24)
   if (explicit) return explicit
 
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local')
+    const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
+    const nvmHome = process.env.NVM_HOME || path.join(appData, 'nvm')
+    const winManagerDirs = [
+      [nvmHome, 'v', ['node.exe']],
+      [path.join(appData, 'fnm', 'node-versions'), 'v', ['installation', 'node.exe']],
+      [path.join(localAppData, 'fnm_multishells'), 'v', ['node.exe']],
+      [path.join(localAppData, 'Volta', 'tools', 'image', 'node'), '', ['node.exe']],
+      [path.join(home, '.volta', 'tools', 'image', 'node'), '', ['node.exe']],
+      [path.join(home, 'scoop', 'apps', 'nodejs', 'current'), '', ['node.exe']],
+    ]
+    for (const [dir, prefix, suffix] of winManagerDirs) {
+      const found = scanVersionDir(dir, prefix, suffix)
+      if (found) return found
+    }
+    for (const candidate of [
+      path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs', 'node.exe'),
+      path.join(localAppData, 'Programs', 'nodejs', 'node.exe'),
+      path.join(home, 'scoop', 'apps', 'nodejs', 'current', 'node.exe'),
+    ]) {
+      const found = probeNode24(candidate)
+      if (found) return found
+    }
+    return null
+  }
+
   const nvmRoot = process.env.NVM_DIR || path.join(home, '.nvm')
   const fromNvm = scanVersionDir(path.join(nvmRoot, 'versions', 'node'), 'v', ['bin', 'node'])
   if (fromNvm) return fromNvm

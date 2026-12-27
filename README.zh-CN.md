@@ -7,7 +7,9 @@
 
 <p align="center">
   <a href="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml"><img src="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://www.npmjs.com/package/@jk-craft/agent-memory"><img src="https://img.shields.io/npm/v/@jk-craft/agent-memory?color=cb3837&logo=npm" alt="npm version" /></a>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white" alt="Node.js >= 24" />
+  <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Linux%20%7C%20Windows-0ea5e9" alt="macOS | Linux | Windows" />
   <img src="https://img.shields.io/badge/MCP-Compatible-2563eb" alt="MCP Compatible" />
   <img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" />
   <img src="https://img.shields.io/badge/Dependencies-0%20Runtime-10b981" alt="Zero Runtime Dependencies" />
@@ -43,29 +45,31 @@
 
 ## 零克隆 `npx` 一键使用
 
-主包**零第三方运行时依赖（含预构建 React + shadcn/ui 工作台仅 ~280 KB）**，无需 `git clone`，直接通过 GitHub 运行 `npx`：
+主包**零第三方运行时依赖（含预构建 React + shadcn/ui 工作台仅 ~299 KB）**，无需 `git clone`，直接通过 `npx` 一键运行：
 
 ```bash
-# 1. 一键为 Claude Code & Codex 注册 MCP（使用 npx 方式，不绑定临时缓存路径）
-npx -y github:jk-craft/agent-memory install --all --npx github:jk-craft/agent-memory
+# 1. 一键为 Claude Code、Codex 与 Antigravity 注册 MCP（自动避免绑定临时缓存路径）
+npx -y @jk-craft/agent-memory install --all
 
 # 2. 在业务仓库一键初始化 & 启动本地 Web 审核台
-npx -y github:jk-craft/agent-memory init --project my-app
-npx -y github:jk-craft/agent-memory ui
+npx -y @jk-craft/agent-memory init --project my-app
+npx -y @jk-craft/agent-memory ui
 ```
 
-也可以直接在任意 MCP 客户端（Claude Code / Codex / Cursor / Windsurf / Claude Desktop）配置：
+也可以直接在任意 MCP 客户端（Claude Code / Codex / Antigravity / Cursor / Windsurf / Claude Desktop）配置：
 
 ```json
 {
   "mcpServers": {
     "agent-memory": {
       "command": "npx",
-      "args": ["-y", "github:jk-craft/agent-memory", "mcp"]
+      "args": ["-y", "@jk-craft/agent-memory", "mcp"]
     }
   }
 }
 ```
+
+> 如需直接体验 GitHub `main` 最新提交，可将 `@jk-craft/agent-memory` 替换为 `github:jk-craft/agent-memory`。
 
 ### 本地克隆 + 自动检测下载 Node.js 24（`scripts/install.sh`）
 
@@ -84,6 +88,15 @@ cd agent-memory
 # 可选：同时自动下载混合语义检索依赖 + 离线 BGE-small-zh-v1.5 模型
 ./scripts/install.sh --all --with-hybrid
 # 国内网络可用镜像加速：HF_ENDPOINT=https://hf-mirror.com ./scripts/install.sh --all --with-hybrid
+```
+
+**Windows（PowerShell）：**
+
+```powershell
+# 自动检测/安装 Node 24（fnm / nvm-windows / winget），并为 Claude Code、Codex 与 Antigravity 注册 MCP
+.\scripts\install.ps1 --all
+# 或零克隆 npx 一键注册：
+npx -y @jk-craft/agent-memory install --all
 ```
 
 ### 接入其他 MCP 客户端（Cursor / Windsurf / Claude Desktop 等）
@@ -134,7 +147,7 @@ agent-memory recall my-app '缓存 刷新租约'
 
 ## MCP 暴露给 AI 的全部能力
 
-连接 `agent-memory-mcp` 后，AI 客户端将获得 12 个结构化 Tools、2 个只读 Resources 与 2 个内置 Prompts：
+连接 `agent-memory-mcp` 后，AI 客户端将获得 13 个结构化 Tools、2 个只读 Resources 与 2 个内置 Prompts：
 
 | MCP Tool | 作用 |
 | --- | --- |
@@ -148,8 +161,47 @@ agent-memory recall my-app '缓存 刷新租约'
 | `memory_review` | 执行负责人明确决定（`accept` / `revise` / `reject` / `defer` / `withdraw`） |
 | `memory_stats` | 查看脱敏命中率、采用率与纠偏统计 |
 | `memory_doctor` | 执行只读环境、快照、混合检索与插件自检 |
+| `memory_drift` | 检测生效记忆的源码证据漂移（缺失/越界/行号偏移/即将过期，只读） |
 | `memory_plugins` | 列出全部可选办公软件插件及启用状态 |
 | `memory_init` | 经用户确认后初始化工作区记忆库 |
+
+---
+
+## 代码证据漂移检测（Evidence Drift Detection）
+
+每条记忆都绑定了真实源码位置（`file:line`）。当代码重构、增删行或删除文件时，可通过 `agent-memory drift`、MCP 工具 `memory_drift` 或本地 Web 工作台「有效记忆」页签实时核验（只读，不回传源码原文）：
+
+- **`verified`（证据有效）**：文件存在、行号有效，且附近（±10 行）命中关联代码标识
+- **`shifted`（行号偏移）**：关联代码标识已移动至其他行（自动给出建议新行号 `suggestedLine` 与偏移量），或附加文档来源失效
+- **`out_of_range`（行号越界）**：文件总行数已小于引用行号（仍尝试扫描移动后的标识位置）
+- **`missing`（文件缺失）**：引用文件已被删除或重命名
+- **`expiringSoon`（临期提醒）**：14 天内到期的规则自动高亮
+
+```bash
+agent-memory drift                        # 检测当前工作区全部共享项目
+agent-memory drift --project my-app --repo /path/to/repo
+```
+
+---
+
+## 公开防幻觉与精准召回评测基准
+
+普通 RAG / 记忆系统即使查不到也会强行返回 Top-K 片段，导致把无关旧规则塞进 Agent 上下文引发幻觉。Agent Memory 的本地 SQLite FTS5 引擎内置覆盖度校验、属性/维度判别与主题防劫持护栏。
+
+可随时在本地运行 `npm run benchmark` 复现（每次 CI 均在 Linux / macOS / Windows 全量跑通）：
+
+| 评测维度 | 通过 / 总数 | 准确率 |
+| --- | ---: | ---: |
+| 中英文自然问句召回（单核心词 / 多词 / 标识符） | 24 / 24 | 100.0% |
+| 属性维度、时长单位（ms/min）与例外边界精准命中 | 16 / 16 | 100.0% |
+| 防幻觉：无关问题与空泛词拦截（必须返回 0 条） | 15 / 15 | 100.0% |
+| 防幻觉：缺失属性与跨主题属性劫持拦截（必须返回 0 条） | 18 / 18 | 100.0% |
+| 严格跨项目隔离（0 越界泄漏） | 10 / 10 | 100.0% |
+| **综合成绩** | **83 / 83** | **100.0%** |
+
+- **Recall@1 / Recall@3**：`100.0%` / `100.0%`（40 条中英文正向用例）
+- **幻觉率 / 误召回率（False Positive Rate）**：**`0.0%`**（43 条对抗性、缺属性与跨项目负例）
+- **本地检索延迟**：**p50 `0.26 ms` · p95 `0.46 ms`**（零外部依赖、100% 离线）—— 源码见 [benchmarks/recall-benchmark.cjs](benchmarks/recall-benchmark.cjs)
 
 ---
 
@@ -179,7 +231,7 @@ agent-memory recall my-app '缓存 刷新租约'
 # 一键输出 ~/.claude/settings.json 所需的 Hook 配置
 agent-memory hook config --client claude
 # 或零克隆 npx 方式：
-npx -y github:jk-craft/agent-memory hook config --client claude --npx github:jk-craft/agent-memory
+npx -y @jk-craft/agent-memory hook config --client claude --npx @jk-craft/agent-memory
 ```
 
 ---

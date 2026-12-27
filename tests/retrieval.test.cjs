@@ -3,12 +3,13 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
 const { recall, reindex, explainMatch } = require('../scripts/retrieval.cjs')
 
 function isolated(t) {
-  const dir = fs.mkdtempSync('/tmp/agent-memory-test-')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-memory-test-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   return { indexDir: path.join(dir, 'index'), mode: 'lexical' }
 }
@@ -92,14 +93,14 @@ test('校验库内指纹，元数据损坏或文件缺失时可重建', async t 
   await check()
   fs.unlinkSync(file)
   await check()
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600)
 })
 
 test('拒绝非临时路径、目录链接、错误模式或条数；错误不回显输入', async t => {
   const options = isolated(t)
-  fs.symlinkSync(path.dirname(options.indexDir), options.indexDir)
+  fs.symlinkSync(path.dirname(options.indexDir), options.indexDir, process.platform === 'win32' ? 'junction' : undefined)
   const entries = [record('private-value')]
-  for (const override of [{}, { indexDir: '/tmp' }, { indexDir: '.' }, { indexDir: '/private-value' },
+  for (const override of [{}, { indexDir: process.platform === 'win32' ? os.tmpdir() : '/tmp' }, { indexDir: '.' }, { indexDir: '/private-value' },
     { mode: 'private-value' }, { limit: 0 }, { limit: 1.5 }, { mode: 'hybrid', runtimeDir: '/private-value' }]) {
     await assert.rejects(recall(entries, 'demo', 'private-value', { ...options, ...override }), error => {
       assert.doesNotMatch(error.message, /private-value|agent-memory-test-/)
@@ -109,6 +110,7 @@ test('拒绝非临时路径、目录链接、错误模式或条数；错误不�
 })
 
 test('拒绝 NFS 挂载，未创建索引目录', async t => {
+  if (process.platform === 'win32') return
   const options = isolated(t)
   t.mock.method(fs, 'statfsSync', () => ({ type: 0x6969 }))
   await assert.rejects(reindex([record('one')], options), /词法检索失败/)

@@ -12,6 +12,7 @@ const { Invalid, check } = require('./storage.cjs')
 const { NotInitialized, initialize, configuration, context } = require('./setup.cjs')
 const { execute, ProjectNotShared } = require('./memory.cjs')
 const { doctor } = require('./doctor.cjs')
+const { checkDrift } = require('./drift.cjs')
 const { listPlugins } = require('../plugins/index.cjs')
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
@@ -222,6 +223,18 @@ const TOOLS = [
     },
   },
   {
+    name: 'memory_drift',
+    description: 'Check active project memories for source code evidence drift (missing files, out-of-range lines, shifted symbols, and soon-expiring rules). Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Optional shared project filter. Omit to check all configured projects.' },
+        repoPath: { type: 'string', description: 'Optional absolute path to the source repository root if separate from workspace.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'memory_plugins',
     description: 'List optional office & IM notification plugins (Slack, Teams, Discord, Feishu, WeCom, DingTalk, Generic Webhook) and their status.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -349,6 +362,12 @@ async function callTool(name, args = {}) {
   if (name === 'memory_stats') {
     const cliArgs = args.day ? ['stats', args.day] : ['stats']
     return execute(ctx, cliArgs)
+  }
+  if (name === 'memory_drift') {
+    return checkDrift(ctx, {
+      project: args.project || null,
+      repoPath: args.repoPath || null,
+    })
   }
   throw new Invalid('未知 MCP 工具: ' + name)
 }

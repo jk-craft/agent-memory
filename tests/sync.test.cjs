@@ -62,8 +62,10 @@ function mockBase(t, initial = [], pageSize = 200) {
       const file = path.join(cwd, arg('--json').slice(1))
       mock.dirs.push(cwd)
       assert.equal(arg('--json'), '@./batch.json')
-      assert.equal(fs.statSync(cwd).mode & 0o777, 0o700)
-      assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+      if (process.platform !== 'win32') {
+        assert.equal(fs.statSync(cwd).mode & 0o777, 0o700)
+        assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+      }
       assert.ok(!args.join(' ').includes('超时'))
       const body = JSON.parse(fs.readFileSync(file, 'utf8'))
       const action = cmd === '+record-batch-create' ? 'create' : 'update'

@@ -108,20 +108,28 @@ const CAMEL = /(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/g
 
 function indexDirectory(dir, readOnly = false) {
   if (!path.isAbsolute(dir)) throw new Error('索引目录无效')
-  const roots = process.platform === 'darwin' ? ['/tmp', os.tmpdir()] : ['/tmp']
+  const isWin = process.platform === 'win32'
+  const roots = isWin ? [os.tmpdir()] : process.platform === 'darwin' ? ['/tmp', os.tmpdir()] : ['/tmp']
   const target = path.resolve(dir)
+  const norm = p => (isWin ? p.toLowerCase() : p)
+  const targetNorm = norm(target)
+  const isNfs = p => !isWin && fs.statfsSync(p).type === NFS_MAGIC
   for (const root of roots) {
     let current = fs.realpathSync(root)
-    const base = [root, current].find(prefix => target.startsWith(prefix + path.sep))
+    const base = [root, current].find(prefix => {
+      const pNorm = norm(prefix)
+      const withSep = pNorm.endsWith(path.sep) ? pNorm : pNorm + path.sep
+      return targetNorm.startsWith(withSep)
+    })
     if (!base) continue
-    for (const part of path.relative(base, target).split(path.sep)) {
-      if (fs.statfsSync(current).type === NFS_MAGIC) throw new Error('索引必须存放在本地')
+    for (const part of path.relative(base, target).split(path.sep).filter(Boolean)) {
+      if (isNfs(current)) throw new Error('索引必须存放在本地')
       current = path.join(current, part)
       if (readOnly && !fs.lstatSync(current, { throwIfNoEntry: false })) return path.dirname(current)
       if (!readOnly) fs.mkdirSync(current, { recursive: true, mode: 0o700 })
       if (!fs.lstatSync(current).isDirectory()) throw new Error('索引目录无效')
     }
-    if (fs.statfsSync(current).type !== NFS_MAGIC) return current
+    if (!isNfs(current)) return current
   }
   throw new Error('索引必须存放在独立临时目录')
 }
@@ -490,13 +498,15 @@ async function search(db, records, query, context) {
   const subjectFeatures = !location && subjectText !== focus && queryParts(subjectText).length
     ? coverage(db, records, subjectText)
     : null
-  // 若非并列中英混排问句中含单个全大写技术标识（如 ABORT、MDC），且库内确有匹配项，
-  // 则不允许完全不含该标识的条目仅凭通用动词或属性词（如“触发后返回”“错误码”）抢占召回。
+  // 若非并列中英混排问句中含单个明确英文技术标识/专有名词（如 ABORT、MDC、Webhook、Redis），
+  // 且库内确有匹配项，则不允许完全不含该标识的条目仅凭通用动词或属性词抢占召回。
   let requiredIds = null
   if (!location && HAS_HAN.test(focus) && !CONJUNCTION.test(focus) && !MULTI.test(focus)) {
-    const upperTerms = (subjectText.match(TECHNICAL_TERM) || []).filter(t => UPPER_SYMBOL.test(t) && !EN_STOPWORDS.has(t.toLowerCase()))
-    if (upperTerms.length === 1) {
-      const matchedIds = matchRows(db, [upperTerms[0].toLowerCase()], ' AND ').map(r => r.rowid)
+    const anchorTerms = (subjectText.match(TECHNICAL_TERM) || []).filter(t =>
+      (UPPER_SYMBOL.test(t) || /^[A-Z][a-zA-Z0-9]{2,}$/.test(t)) && !EN_STOPWORDS.has(t.toLowerCase())
+    )
+    if (anchorTerms.length === 1) {
+      const matchedIds = matchRows(db, [anchorTerms[0].toLowerCase()], ' AND ').map(r => r.rowid)
       if (matchedIds.length) requiredIds = new Set(matchedIds)
     }
   }

@@ -1,6 +1,7 @@
 'use strict'
 
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const childProcess = require('node:child_process')
 const { randomUUID } = require('node:crypto')
@@ -36,7 +37,7 @@ function instance() {
   const agentId = resolveAgentId()
   check(typeof agentId === 'string' && NAME.test(agentId), 'Agent 身份无效，请检查 AGENT_MEMORY_AGENT_ID')
   const workDir = resolveWorkDir()
-  check(path.isAbsolute(workDir) && workDir !== '/' && fs.realpathSync(workDir) === workDir, '工作根无效')
+  check(path.isAbsolute(workDir) && workDir !== path.parse(workDir).root && fs.realpathSync(workDir) === workDir, '工作根无效')
   return { agentId, workDir }
 }
 function validateConfig(config) {
@@ -137,13 +138,18 @@ function context(config, now = Date.now()) {
   check(typeof scope === 'string' && NAME.test(scope) && typeof agentId === 'string' && NAME.test(agentId), '环境或 Agent 无效')
   check(Array.isArray(projects) && projects.length && projects.every(p => typeof p === 'string' && NAME.test(p)), '未配置共享项目')
   check(['lexical', 'hybrid'].includes(mode), '须明确选择检索模式')
-  check(path.isAbsolute(workDir) && workDir !== '/' && fs.realpathSync(workDir) === workDir, '工作根无效')
+  check(path.isAbsolute(workDir) && workDir !== path.parse(workDir).root && fs.realpathSync(workDir) === workDir, '工作根无效')
   const preset = getModelPreset(config.modelName || DEFAULT_MODEL)
   check(Boolean(preset), '不支持的模型预设')
   const root = path.join(workDir, '.agent-memory', scope, agentId)
   const runtimeDir = path.join(root, 'runtime', RUNTIME)
   const modelDir = path.join(root, 'runtime', 'models', preset.name)
-  const indexDir = path.join('/tmp', `agent-memory-${process.getuid()}`, scope, agentId, digest(root).slice(0, 16))
+  const isWin = process.platform === 'win32'
+  const tmpRoot = isWin ? fs.realpathSync(os.tmpdir()) : '/tmp'
+  const userTag = isWin
+    ? (process.env.USERNAME || os.userInfo().username || 'user').replace(/[^a-zA-Z0-9._-]/g, '_')
+    : String(process.getuid())
+  const indexDir = path.join(tmpRoot, `agent-memory-${userTag}`, scope, agentId, digest(root).slice(0, 16))
   if (mode === 'hybrid') check(NAME.test(config.modelVersion || '') && SHA.test(config.modelSha256 || ''), '模型版本或摘要未固定')
   const versionKey = preset.name === DEFAULT_MODEL
     ? `${config.modelVersion}:${config.modelSha256}:${RUNTIME}`
@@ -188,12 +194,29 @@ function installDependencies(staging, online) {
     check(pkg.resolved?.startsWith('https://registry.npmjs.org/') && pkg.integrity?.startsWith('sha512-'), '依赖来源或完整性信息无效')
   }
   const bin = path.dirname(process.execPath)
-  const args = [path.join(bin, 'npm'), 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--include=optional',
-    '--registry=https://registry.npmjs.org/', '--userconfig=/dev/null', '--globalconfig=' + path.join(staging, 'empty.npmrc')]
+  const isWin = process.platform === 'win32'
+  const npmCli = isWin && fs.existsSync(path.join(bin, 'node_modules', 'npm', 'bin', 'npm-cli.js'))
+    ? path.join(bin, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    : path.join(bin, 'npm')
+  const emptyRc = path.join(staging, 'empty.npmrc')
+  const args = [npmCli, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--include=optional',
+    '--registry=https://registry.npmjs.org/',
+    `--userconfig=${isWin ? emptyRc : '/dev/null'}`,
+    '--globalconfig=' + emptyRc]
   if (!online) args.push('--offline')
+  const env = isWin
+    ? {
+        PATH: `${bin};${process.env.SystemRoot || 'C:\\Windows'}\\System32`,
+        HOME: process.env.USERPROFILE || os.homedir(),
+        USERPROFILE: process.env.USERPROFILE || os.homedir(),
+        SystemRoot: process.env.SystemRoot || 'C:\\Windows',
+        APPDATA: process.env.APPDATA || '',
+        LOCALAPPDATA: process.env.LOCALAPPDATA || '',
+        ONNXRUNTIME_NODE_INSTALL: 'skip',
+      }
+    : { PATH: bin + ':/usr/bin:/bin', HOME: process.env.HOME, ONNXRUNTIME_NODE_INSTALL: 'skip' }
   childProcess.execFileSync(process.execPath, args, {
-    cwd: staging, timeout: INSTALL_TIMEOUT, stdio: 'ignore',
-    env: { PATH: bin + ':/usr/bin:/bin', HOME: process.env.HOME, ONNXRUNTIME_NODE_INSTALL: 'skip' },
+    cwd: staging, timeout: INSTALL_TIMEOUT, stdio: 'ignore', env,
   })
   verifyDependencies(staging)
 }

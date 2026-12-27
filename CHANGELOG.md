@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.0 (Evidence Drift Detection, Cross-Platform Windows Support & Public Anti-Hallucination Benchmark)
+- **代码证据漂移检测（`scripts/drift.cjs`）**：新增只读证据漂移引擎，逐条核验生效记忆的 `file:line` 主证据及附加来源引用，精准识别 `verified`（附近命中代码符号）、`shifted`（自动定位新行号 `suggestedLine` 与 `lineDelta`）、`out_of_range`、`missing` 及 14 天临期提醒（`expiringSoon`），并打通 CLI（`agent-memory drift`）、第 13 个 MCP Tool（`memory_drift`）、`doctor --full` 摘要以及本地 React 工作台（`POST /api/drift` 与卡片内联告警/仅看漂移筛选）。
+- **跨平台完整支持 Windows**：重构 `setup.cjs` / `storage.cjs` / `retrieval.cjs` / `notify.cjs` / `node24.cjs` / `cli.cjs` 消除 `/tmp`、`process.getuid()`、POSIX 目录 `fsync` 等平台假设；新增 Windows PowerShell 安装脚本 [`scripts/install.ps1`](scripts/install.ps1)（支持 `fnm` / `nvm-windows` / `winget` 自动装 Node 24 与 Claude Code / Codex / Antigravity MCP 注册）；GitHub Actions CI 矩阵扩展至 **`ubuntu-latest` + `macos-latest` + `windows-latest`** 三端全覆盖。
+- **公开防幻觉召回评测基准（`benchmarks/recall-benchmark.cjs`）**：新增 83 题可复现中英文召回与抗幻觉基准（`npm run benchmark`，同步接入 CI），实测 **Recall@1 100.0% / 幻觉误召回率 0.0% / 本地 FTS5 延迟 p50 0.26 ms**；并加固 `retrieval.cjs` 对单专有名词/TitleCase 标识（如 `Webhook`、`Redis`）的防属性词劫持护栏。
+- **中英文明暗自适应 SVG 架构图**：新增 `docs/assets/architecture-{en,zh}-{light,dark}.svg` 替代默认 Mermaid 图，随 GitHub 亮/暗主题自动切换。
+
 ## 3.0.0 (One Core, Multi-Interface: MCP Server + Auto-Recall Hook + React/shadcn Workbench + Git Sync + Official IM Plugins)
 - **标准 MCP Server（`scripts/mcp.cjs` / `agent-memory-mcp`）**：零第三方依赖实现的 JSON-RPC 2.0 stdio MCP 服务，原生兼容 Claude Code、OpenAI Codex、Google Antigravity、Cursor、Windsurf、Cline、Claude Desktop 等所有 MCP 客户端，暴露 12 个结构化 Tools、2 个只读 Resources 与 2 个内置 Prompts。
 - **React 19 + shadcn/ui 本地工作台（`scripts/ui.cjs` / `agent-memory ui`）**：预构建单文件包（`scripts/ui-dist/index.html`），零运行时依赖，仅绑定 `127.0.0.1`、带 Host/CSRF/CSP 防护与默认端口冲突自动递进；全 5 个页签完整支持中英双语与明暗主题、修订弹窗与旧版 Diff、跨项目实时召回与字段高亮、在线管理共享项目、Git PR 共享状态与 7 平台官方规范演练预览。

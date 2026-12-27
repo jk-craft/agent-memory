@@ -47,12 +47,16 @@ test('联网安装仅限显式授权，离线失败不回退，不完整产物�
   assert.equal(calls.length, 3)
   for (const [i, { node, args, options }] of calls.entries()) {
     assert.equal(node, process.execPath)
-    assert.equal(args[0], path.join(path.dirname(node), 'npm'))
+    assert.ok(args[0] === path.join(path.dirname(node), 'npm') || args[0].endsWith('npm-cli.js'))
     assert.equal(args[1], 'ci')
     assert.equal(args.includes('--offline'), i === 0)
     assert.ok(args.includes('--ignore-scripts'))
     assert.ok(args.includes('--registry=https://registry.npmjs.org/'))
-    assert.deepEqual(Object.keys(options.env).sort(), ['HOME', 'ONNXRUNTIME_NODE_INSTALL', 'PATH'])
+    if (process.platform === 'win32') {
+      assert.deepEqual(Object.keys(options.env).sort(), ['APPDATA', 'HOME', 'LOCALAPPDATA', 'ONNXRUNTIME_NODE_INSTALL', 'PATH', 'SystemRoot', 'USERPROFILE'])
+    } else {
+      assert.deepEqual(Object.keys(options.env).sort(), ['HOME', 'ONNXRUNTIME_NODE_INSTALL', 'PATH'])
+    }
   }
 })
 

@@ -56,14 +56,15 @@ test('MCP Server stdio 全生命周期：initialize → tools/resources/prompts 
 
   const init = await request({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } } })
   assert.equal(init.result.protocolVersion, '2025-03-26')
-  assert.equal(init.result.serverInfo.name, 'agent-memory')
+  assert.equal(init.result.serverInfo.name, require('../package.json').name)
   assert.ok(init.result.instructions.includes('memory_recall'))
 
   send({ jsonrpc: '2.0', method: 'notifications/initialized' })
   assert.deepEqual((await request({ jsonrpc: '2.0', id: 2, method: 'ping' })).result, {})
 
   const tools = (await request({ jsonrpc: '2.0', id: 3, method: 'tools/list' })).result.tools
-  assert.equal(tools.length, 12)
+  assert.equal(tools.length, 13)
+  assert.ok(tools.some(t => t.name === 'memory_drift'))
   const resources = (await request({ jsonrpc: '2.0', id: 4, method: 'resources/list' })).result.resources
   assert.equal(resources.length, 2)
   const pluginsRes = await request({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'memory://plugins' } })

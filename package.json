@@ -1,6 +1,6 @@
 {
-  "name": "agent-memory",
-  "version": "3.0.0",
+  "name": "@jk-craft/agent-memory",
+  "version": "3.1.0",
   "description": "Governed long-term project memory (MCP Server + CLI + React/shadcn Local Web Workbench) for Claude Code, OpenAI Codex, Google Antigravity, Cursor, and coding agents",
   "license": "MIT",
   "author": "creativity <https://github.com/jk-craft>",
@@ -50,6 +50,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "test": "node --test tests/*.test.cjs",
+    "benchmark": "node ./benchmarks/recall-benchmark.cjs",
     "mcp": "node ./scripts/mcp.cjs",
     "ui": "node ./scripts/ui.cjs",
     "ui:build": "npm --prefix web run build",

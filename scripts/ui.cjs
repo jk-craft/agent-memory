@@ -20,6 +20,7 @@ const { doctor } = require('./doctor.cjs')
 const { MODEL_PRESETS } = require('./models.cjs')
 const { formatHookConfig } = require('./hook.cjs')
 const { exportMemories, importMemories, inspectSharedDir } = require('./git-sync.cjs')
+const { checkDrift } = require('./drift.cjs')
 const { listPlugins, inspectConnectors } = require('../plugins/index.cjs')
 
 const MAX_BODY = 64 * 1024
@@ -104,7 +105,7 @@ async function getOverview() {
     return {
       initialized: false, version: pkg.version, timeZone, instance: inst,
       health, plugins, connectors: [], connectorHealth: { ok: true, items: [] }, feishuCliEnabled: false, gitShared: null,
-      modelPresets, snippets, active: [], proposals: [], stats: null,
+      drift: null, modelPresets, snippets, active: [], proposals: [], stats: null,
     }
   }
   const ctx = context(cfg)
@@ -113,6 +114,8 @@ async function getOverview() {
   const proposals = await execute(ctx, ['pending'])
   let stats = null
   try { stats = await execute(ctx, ['stats']) } catch {}
+  let drift = null
+  try { drift = checkDrift(ctx) } catch {}
   return {
     initialized: true,
     version: pkg.version,
@@ -128,6 +131,7 @@ async function getOverview() {
     connectorHealth: inspectConnectors(Array.isArray(cfg.connectors) ? cfg.connectors : []),
     feishuCliEnabled: Boolean(cfg.feishu),
     gitShared: inspectSharedDir(ctx),
+    drift,
     modelPresets,
     snippets,
     active,
@@ -281,6 +285,14 @@ function createServer({ port = 3456 } = {}) {
           result.entries = (result.entries || []).map(entry => ({ ...entry, uiMatch: explainMatch(entry, rawQuery) }))
         }
         return sendJson(res, 200, result)
+      }
+      if (req.method === 'POST' && pathname === '/api/drift') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        return sendJson(res, 200, checkDrift(ctx, {
+          project: body.project && body.project !== 'all' ? body.project : null,
+          repoPath: typeof body.repoPath === 'string' && body.repoPath.trim() ? body.repoPath.trim() : null,
+        }))
       }
       if (req.method === 'POST' && pathname === '/api/git/status') {
         const body = await readBody(req)

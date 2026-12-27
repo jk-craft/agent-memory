@@ -7,7 +7,9 @@
 
 <p align="center">
   <a href="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml"><img src="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://www.npmjs.com/package/@jk-craft/agent-memory"><img src="https://img.shields.io/npm/v/@jk-craft/agent-memory?color=cb3837&logo=npm" alt="npm version" /></a>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white" alt="Node.js >= 24" />
+  <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Linux%20%7C%20Windows-0ea5e9" alt="macOS | Linux | Windows" />
   <img src="https://img.shields.io/badge/MCP-Compatible-2563eb" alt="MCP Compatible" />
   <img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" />
   <img src="https://img.shields.io/badge/Dependencies-0%20Runtime-10b981" alt="Zero Runtime Dependencies" />
@@ -43,29 +45,31 @@ Instead of locking you into a single Agent Skill format or prompt hack, **one lo
 
 ## Zero-Clone `npx` & One-Command Setup
 
-The package has **zero runtime dependencies (~280 KB packed, including the prebuilt React + shadcn/ui Workbench)** — you can run it straight from GitHub via `npx` without cloning:
+The package has **zero runtime dependencies (~299 KB packed, including the prebuilt React + shadcn/ui Workbench)** — run it immediately via `npx` without cloning:
 
 ```bash
-# 1. Register MCP server for Claude Code & Codex (never hardcodes temporary _npx cache paths)
-npx -y github:jk-craft/agent-memory install --all --npx github:jk-craft/agent-memory
+# 1. Register MCP server for Claude Code, Codex & Antigravity (never hardcodes temporary _npx cache paths)
+npx -y @jk-craft/agent-memory install --all
 
 # 2. Initialize your project & open the Local Web Review Console
-npx -y github:jk-craft/agent-memory init --project my-app
-npx -y github:jk-craft/agent-memory ui
+npx -y @jk-craft/agent-memory init --project my-app
+npx -y @jk-craft/agent-memory ui
 ```
 
-Or configure any MCP client directly (Claude Code, Codex, Cursor, Windsurf, Claude Desktop):
+Or configure any MCP client directly (Claude Code, Codex, Antigravity, Cursor, Windsurf, Claude Desktop):
 
 ```json
 {
   "mcpServers": {
     "agent-memory": {
       "command": "npx",
-      "args": ["-y", "github:jk-craft/agent-memory", "mcp"]
+      "args": ["-y", "@jk-craft/agent-memory", "mcp"]
     }
   }
 }
 ```
+
+> Want the latest `main` commit directly from GitHub? Replace `@jk-craft/agent-memory` with `github:jk-craft/agent-memory`.
 
 ### Local Clone + Auto-Install Node.js 24 (`scripts/install.sh`)
 
@@ -84,6 +88,15 @@ cd agent-memory
 # Optional: auto-download hybrid semantic search deps + offline BGE model
 ./scripts/install.sh --all --with-hybrid
 # (China HuggingFace mirror: HF_ENDPOINT=https://hf-mirror.com ./scripts/install.sh --all --with-hybrid)
+```
+
+**Windows (PowerShell):**
+
+```powershell
+# Auto-detect/install Node 24 (fnm / nvm-windows / winget) & register MCP for Claude Code, Codex & Antigravity
+.\scripts\install.ps1 --all
+# Or zero-clone npx registration:
+npx -y @jk-craft/agent-memory install --all
 ```
 
 ### Connecting Any MCP Client (Cursor, Windsurf, Claude Desktop, etc.)
@@ -148,11 +161,50 @@ When connected via MCP (`agent-memory-mcp`), your AI agent receives structured t
 | `memory_review` | Apply explicit owner decision (`accept` / `revise` / `reject` / `defer` / `withdraw`) |
 | `memory_stats` | Read-only anonymized hit-rate & adoption-rate metrics |
 | `memory_doctor` | Read-only environment, SQLite, hybrid model, and plugin diagnostics |
+| `memory_drift` | Detect source code evidence drift (`verified` / `shifted` / `out_of_range` / `missing` + `expiringSoon`) |
 | `memory_plugins` | List optional office & IM plugins and enabled state |
 | `memory_init` | Initialize a workspace after explicit user confirmation |
 
 Built-in MCP Resources: `memory://status`, `memory://plugins`
 Built-in MCP Prompts: `project-qa-with-memory`, `daily-memory-dream`
+
+---
+
+## Evidence Drift Detection (Catch Stale Rules When Code Changes)
+
+Every memory in Agent Memory is anchored to live source evidence (`file:line`). As code evolves, `agent-memory drift` (also exposed via MCP tool `memory_drift` and the **Memories** tab in the Local Web Workbench) verifies active memories against your repository without returning raw code:
+
+- **`verified`** — file exists, line is in bounds, and key symbols match nearby (`±10` lines)
+- **`shifted`** — key symbols moved to another line (reports `suggestedLine` and `lineDelta`) or a secondary source doc drifted
+- **`out_of_range`** — file shrank below the cited line number (still scans for moved symbols)
+- **`missing`** — evidence file was deleted or renamed
+- **`expiringSoon`** — flags rules expiring within 14 days
+
+```bash
+agent-memory drift                        # Check all shared projects against current workspace
+agent-memory drift --project my-app --repo /path/to/repo
+```
+
+---
+
+## Anti-Hallucination & Recall Benchmark
+
+Most RAG/memory systems blindly return top-K chunks even when no relevant rule exists, polluting agent context with hallucinations. Agent Memory's local SQLite FTS5 engine enforces keyword coverage, facet/unit checks, and subject-hijack defense.
+
+Reproduce locally with `npm run benchmark` (runs on every CI build across Linux, macOS & Windows):
+
+| Category | Passed | Accuracy |
+| --- | ---: | ---: |
+| Bilingual Natural Recall (ZH & EN) | 24 / 24 | 100.0% |
+| Facet, Unit & Exception Precision | 16 / 16 | 100.0% |
+| Anti-Hallucination: Unrelated Rejection | 15 / 15 | 100.0% |
+| Anti-Hallucination: Facet-Hijack Defense | 18 / 18 | 100.0% |
+| Strict Cross-Project Isolation | 10 / 10 | 100.0% |
+| **Overall** | **83 / 83** | **100.0%** |
+
+- **Recall@1 / Recall@3**: `100.0%` / `100.0%` across 40 positive bilingual queries
+- **Hallucination / False Positive Rate**: **`0.0%`** across 43 adversarial, missing-attribute & cross-project queries
+- **Local FTS5 Latency**: **p50 `0.26 ms` · p95 `0.46 ms`** (zero runtime dependencies, 100% offline) — see [benchmarks/recall-benchmark.cjs](benchmarks/recall-benchmark.cjs)
 
 ---
 
@@ -182,7 +234,7 @@ Don't rely only on the AI remembering to call `memory_recall`. Attach the lightw
 # Print ready-to-paste ~/.claude/settings.json hook config
 agent-memory hook config --client claude
 # Or with zero-clone npx:
-npx -y github:jk-craft/agent-memory hook config --client claude --npx github:jk-craft/agent-memory
+npx -y @jk-craft/agent-memory hook config --client claude --npx @jk-craft/agent-memory
 ```
 
 ---
