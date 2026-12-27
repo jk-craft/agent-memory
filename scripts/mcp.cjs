@@ -13,6 +13,7 @@ const { NotInitialized, initialize, configuration, context } = require('./setup.
 const { execute, ProjectNotShared } = require('./memory.cjs')
 const { doctor } = require('./doctor.cjs')
 const { checkDrift } = require('./drift.cjs')
+const { bootstrapFromDocs } = require('./bootstrap.cjs')
 const { listPlugins } = require('../plugins/index.cjs')
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
@@ -235,6 +236,20 @@ const TOOLS = [
     },
   },
   {
+    name: 'memory_bootstrap',
+    description: 'Cold-start extract candidate memories from existing repo Markdown docs (ADRs, ARCHITECTURE.md, CONTRIBUTING.md, RUNBOOK.md). Previews by default (apply=false); apply=true stages into pending review (never auto-published).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Target shared project name (defaults to first configured project).' },
+        paths: { type: 'array', items: { type: 'string' }, description: 'Optional repo-relative file or directory paths to scan.' },
+        apply: { type: 'boolean', description: 'Stage validated candidates into pending review queue. Default: false (preview only).' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Max candidates to extract (default 30).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'memory_plugins',
     description: 'List optional office & IM notification plugins (Slack, Teams, Discord, Feishu, WeCom, DingTalk, Generic Webhook) and their status.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -367,6 +382,14 @@ async function callTool(name, args = {}) {
     return checkDrift(ctx, {
       project: args.project || null,
       repoPath: args.repoPath || null,
+    })
+  }
+  if (name === 'memory_bootstrap') {
+    return bootstrapFromDocs(ctx, {
+      project: args.project || null,
+      paths: Array.isArray(args.paths) ? args.paths : [],
+      apply: args.apply === true,
+      ...(args.limit !== undefined ? { limit: args.limit } : {}),
     })
   }
   throw new Invalid('未知 MCP 工具: ' + name)

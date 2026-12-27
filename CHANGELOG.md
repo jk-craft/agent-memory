@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.0 (Auto-Capture Loop: Two-Way Stop Hook, Nightly Reflection Scheduler & Cold-Start Docs Bootstrap)
+- **双向 Hook 自动沉淀闭环（`scripts/hook.cjs`）**：在原有 `UserPromptSubmit` 自动召回基础上，新增 `agent-memory hook stop` 与 `hook config --with-stop`。支持 **零额外 API Key 的 `nudge` 轻推模式**（发现用户纠偏或带源码定位的排障结论时提醒宿主 Agent 自动提交候选）和 **可选本地 Ollama / OpenAI 兼容接口的 `extract` 后台提炼模式**，内置 `stop_hook_active` 防死循环、会话摘要冷却去重与严格隐私脱敏校验（永不自动生效，全部进待审队列）。
+- **跨平台定时反思守护（`scripts/schedule.cjs`）**：新增 `agent-memory schedule <status|show|install|uninstall|run>`，零依赖适配 macOS `launchd`、Linux `cron` 与 Windows Task Scheduler（`schtasks`），每晚自动执行 `dream` 并可选通过 7 大办公插件推送脱敏摘要；工作台「接入与自检」页签同步集成定时状态与一键执行。
+- **现有文档冷启动导入器（`scripts/bootstrap.cjs`）**：新增 `agent-memory bootstrap`、第 14 个 MCP 工具 `memory_bootstrap` 与工作台「提交候选」页签可视化冷启动卡片，自动扫描仓库内的 `docs/adr/`、`ARCHITECTURE.md`、`CONTRIBUTING.md`、`RUNBOOK.md` 等文档，自动推断 `decision` / `diagnostic` / `procedure` / `rule` 并过滤含敏感词段落，预览后一键导入待审队列。
+
 ## 3.1.1 (Architecture Hardening: Cross-Process Write Lock, Unified Safe FS, Workbench Speedup & Modular React Frontend)
 - **修复工作台共享项目清单管理（`POST /api/projects`）**：新增人工控制台专用的 `updateProjects()`（[scripts/setup.cjs](scripts/setup.cjs)），与 CLI `configure()` 安全白名单隔离，同时保留原样 `.bak` 备份与跨进程写锁，修复工作台「接入与自检」页签增删共享项目报错的问题。
 - **跨进程写锁与统一安全 I/O 原语（`scripts/fs-safe.cjs`）**：收敛原本分散在 `storage.cjs`、`notify.cjs`、`plugins/common.cjs` 中的跨平台原子写、目录刷盘、无跟随读写与独占占位锁；新增支持同进程重入与僵尸锁自动回收的 `withWriteLock` / `withWriteLockSync`，保护 `publish`、`review`、`dream`、`configure`、`updateProjects` 与 `git import` 多端并发安全。

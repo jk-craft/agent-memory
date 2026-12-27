@@ -1,5 +1,5 @@
 import React from 'react'
-import { Plus, RefreshCw, X } from 'lucide-react'
+import { Clock, Play, Plus, RefreshCw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -18,8 +18,11 @@ export function SetupTab({
   onAddProject,
   onRemoveProject,
   onRunDoctor,
+  onRunSchedule,
   showToast,
 }) {
+  const sched = state.schedule
+  const schedInstallCmd = `npx -y ${npxRepo} schedule install --time 21:00 --notify`
   return (
     <div className="space-y-4">
       <Card>
@@ -82,7 +85,7 @@ export function SetupTab({
               ['Claude Code (CLI)', state.snippets.claudeCli],
               ['OpenAI Codex (~/.codex/config.toml)', state.snippets.codexToml],
               ['Antigravity (~/.gemini/config/mcp_config.json) / Cursor', state.snippets.claudeJson],
-              ['Claude Code Auto-Recall Hook (~/.claude/settings.json)', state.snippets.claudeHook],
+              ['Claude Code Two-Way Hooks: Recall + Auto-Capture Stop (~/.claude/settings.json)', state.snippets.claudeHookTwoWay || state.snippets.claudeHook],
             ].map(([label, code]) => (
               <div key={label} className="min-w-0 rounded-lg border border-border bg-muted/30 p-3">
                 <div className="flex items-center justify-between gap-2">
@@ -108,6 +111,45 @@ export function SetupTab({
           </div>
         </CardContent>
       </Card>
+
+      {sched && (
+        <Card className="overflow-hidden">
+          <CardHeader>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <Clock className="h-4 w-4" />
+                  {t('scheduleTitle')}
+                </CardTitle>
+                <CardDescription>{t('scheduleDesc')}</CardDescription>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button type="button" variant="outline" size="sm" className="h-7 text-[11px]" disabled={busy} onClick={onRunSchedule}>
+                  <Play className="h-3 w-3" />
+                  {t('scheduleRunBtn')}
+                </Button>
+                <Badge variant={sched.status?.installed ? 'success' : 'outline'}>
+                  {sched.status?.installed ? t('scheduleInstalled') : t('scheduleNotInstalled')}
+                </Badge>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <Badge variant="secondary" className="font-mono text-[10.5px]">{sched.status?.scheduler}</Badge>
+              <span className="font-mono text-[11px]">{sched.status?.label}</span>
+              {sched.status?.lastRunAt && <span>· last run {sched.status.lastRunAt.slice(0, 19).replace('T', ' ')}</span>}
+            </div>
+            <div className="min-w-0 rounded-lg border border-border bg-muted/30 p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-muted-foreground">{t('scheduleCmdHint')}</span>
+                <CopyButton text={schedInstallCmd} label={t('copy')} copiedLabel={t('copied')} onToast={showToast} />
+              </div>
+              <pre className="max-w-full overflow-x-auto rounded-md bg-background p-2 font-mono text-[11px]">{schedInstallCmd}</pre>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

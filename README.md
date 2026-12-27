@@ -159,6 +159,7 @@ When connected via MCP (`agent-memory-mcp`), your AI agent receives structured t
 | `memory_stats` | Read-only anonymized hit-rate & adoption-rate metrics |
 | `memory_doctor` | Read-only environment, SQLite, hybrid model, and plugin diagnostics |
 | `memory_drift` | Detect source code evidence drift (`verified` / `shifted` / `out_of_range` / `missing` + `expiringSoon`) |
+| `memory_bootstrap` | Cold-start extract candidates from existing ADRs / docs (`apply=false` previews; `apply=true` stages to `pending`) |
 | `memory_plugins` | List optional office & IM plugins and enabled state |
 | `memory_init` | Initialize a workspace after explicit user confirmation |
 
@@ -223,15 +224,40 @@ Everything above runs **100% locally** with no chat app required. When your team
 
 ---
 
-## Auto-Recall Hooks (Zero-Effort Context Injection)
+## Two-Way Hooks, Nightly Schedule & Cold-Start Bootstrap (Auto-Capture Loop)
 
-Don't rely only on the AI remembering to call `memory_recall`. Attach the lightweight `UserPromptSubmit` hook in Claude Code so every relevant coding question automatically recalls verified leads (< 15ms via SQLite FTS5) and injects them into context:
+### 1. Two-Way Hooks: Auto-Recall (`UserPromptSubmit`) + Auto-Capture (`Stop`)
+
+Don't rely only on the AI remembering to recall or capture lessons:
+- **Pre-turn (`UserPromptSubmit`)**: automatically recalls relevant leads (< 1 ms via local SQLite FTS5) and injects them into context.
+- **Post-turn (`Stop`)**: detects high-signal corrections or code-referenced pitfalls (`stop_hook_active` loop-guarded + cooldown dedup) and either:
+  - **`nudge` mode (default, zero extra API keys)** — gently prompts the active coding agent to stage a sanitized candidate via `memory_capture_check` + `memory_capture` into `pending` review.
+  - **`extract` mode (optional local Ollama / OpenAI-compatible LLM)** — extracts structured candidates in the background into `pending` via strict schema & PII filters (never auto-published).
 
 ```bash
-# Print ready-to-paste ~/.claude/settings.json hook config
-agent-memory hook config --client claude
-# Or with zero-clone npx:
-npx -y github:jk-craft/agent-memory hook config --client claude --npx github:jk-craft/agent-memory
+# Print ready-to-paste ~/.claude/settings.json with BOTH Auto-Recall and Auto-Capture Stop hooks
+agent-memory hook config --client claude --with-stop
+# Or zero-clone npx:
+npx -y github:jk-craft/agent-memory hook config --client claude --with-stop --npx github:jk-craft/agent-memory
+```
+
+### 2. Automated Nightly Reflection (`agent-memory schedule`)
+
+Run daily `dream` consolidation (and optional IM digest push) automatically using your OS native scheduler (`launchd` on macOS, `cron` on Linux, Task Scheduler on Windows):
+
+```bash
+agent-memory schedule install --time 21:00 --notify --dry-run   # Preview OS schedule definition
+agent-memory schedule install --time 21:00 --notify             # Install native nightly job
+agent-memory schedule run --notify --dry-run                    # Test one reflection cycle immediately
+```
+
+### 3. Cold-Start Bootstrap from Existing Repo Docs (`agent-memory bootstrap`)
+
+Starting from an empty memory store? Auto-scan existing `docs/adr/`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `RUNBOOK.md`, or postmortems to stage validated candidates into `pending` review (also available in the Workbench **Capture** tab and MCP `memory_bootstrap`):
+
+```bash
+agent-memory bootstrap --project my-app                  # Dry-run preview (no writes)
+agent-memory bootstrap --project my-app --apply          # Stage validated candidates into pending queue
 ```
 
 ---

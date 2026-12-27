@@ -21,6 +21,8 @@ const { MODEL_PRESETS } = require('./models.cjs')
 const { formatHookConfig } = require('./hook.cjs')
 const { exportMemories, importMemories, inspectSharedDir } = require('./git-sync.cjs')
 const { checkDrift } = require('./drift.cjs')
+const { bootstrapFromDocs } = require('./bootstrap.cjs')
+const { buildScheduleSpec, scheduleStatus, runScheduledReflection } = require('./schedule.cjs')
 const { listPlugins, inspectConnectors } = require('../plugins/index.cjs')
 
 const MAX_BODY = 64 * 1024
@@ -83,6 +85,7 @@ function buildSnippets() {
     claudeJson: JSON.stringify({ mcpServers: { 'agent-memory': { command: nodeBin, args: [MCP_ENTRY] } } }, null, 2),
     codexToml: `[mcp_servers.agent-memory]\ncommand = ${JSON.stringify(nodeBin)}\nargs = [${JSON.stringify(MCP_ENTRY)}]`,
     claudeHook: formatHookConfig({ client: 'claude', cliPath: CLI_ENTRY, nodePath: nodeBin }),
+    claudeHookTwoWay: formatHookConfig({ client: 'claude', withStop: true, stopMode: 'nudge', cliPath: CLI_ENTRY, nodePath: nodeBin }),
   }
 }
 
@@ -118,7 +121,7 @@ async function getOverview(cache) {
     return {
       initialized: false, version: pkg.version, timeZone, instance: inst,
       health, plugins, connectors: [], connectorHealth: { ok: true, items: [] }, feishuCliEnabled: false, gitShared: null,
-      drift: null, modelPresets, snippets, active: [], proposals: [], stats: null,
+      drift: null, schedule: null, modelPresets, snippets, active: [], proposals: [], stats: null,
     }
   }
   const ctx = context(cfg)
@@ -127,6 +130,13 @@ async function getOverview(cache) {
   const proposals = await execute(ctx, ['pending'])
   let stats = null
   try { stats = await execute(ctx, ['stats']) } catch {}
+  let schedule = null
+  try {
+    schedule = {
+      status: scheduleStatus(ctx),
+      spec: buildScheduleSpec(ctx, { time: '21:00', notify: Array.isArray(cfg.connectors) && cfg.connectors.some(c => c.enabled !== false) }),
+    }
+  } catch {}
   const driftKey = `${snap.version || 'empty'}:${ctx.today}:${ctx.projects.join(',')}`
   let drift = null
   if (cache && cache.drift && cache.driftKey === driftKey) {
@@ -156,6 +166,7 @@ async function getOverview(cache) {
     feishuCliEnabled: Boolean(cfg.feishu),
     gitShared: inspectSharedDir(ctx, { confineToWorkDir: true }),
     drift,
+    schedule,
     modelPresets,
     snippets,
     active,
@@ -332,6 +343,41 @@ function createServer({ port = 3456 } = {}) {
         if (rawQuery) {
           result.entries = (result.entries || []).map(entry => ({ ...entry, uiMatch: explainMatch(entry, rawQuery) }))
         }
+        return sendJson(res, 200, result)
+      }
+      if (req.method === 'POST' && pathname === '/api/bootstrap') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        const rawPaths = Array.isArray(body?.paths)
+          ? body.paths
+          : typeof body?.paths === 'string'
+            ? body.paths.split(',').map(s => s.trim()).filter(Boolean)
+            : []
+        const result = bootstrapFromDocs(ctx, {
+          project: body?.project || null,
+          paths: rawPaths,
+          apply: body?.apply === true,
+          ...(body?.limit ? { limit: Number(body.limit) } : {}),
+        })
+        if (body?.apply === true) invalidateCache()
+        return sendJson(res, 200, result)
+      }
+      if (req.method === 'POST' && pathname === '/api/schedule/spec') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        return sendJson(res, 200, buildScheduleSpec(ctx, {
+          time: typeof body?.time === 'string' && body.time.trim() ? body.time.trim() : '21:00',
+          notify: Boolean(body?.notify),
+        }))
+      }
+      if (req.method === 'POST' && pathname === '/api/schedule/run') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        const result = await runScheduledReflection(ctx, {
+          notify: Boolean(body?.notify),
+          dryRun: Boolean(body?.dryRun),
+        })
+        invalidateCache()
         return sendJson(res, 200, result)
       }
       if (req.method === 'POST' && pathname === '/api/drift') {

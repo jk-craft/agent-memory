@@ -12,9 +12,11 @@ const pkg = require('../package.json')
 const { Invalid } = require('./storage.cjs')
 const { initialize, configuration, context, NotInitialized } = require('./setup.cjs')
 const { main: memoryMain, ProjectNotShared } = require('./memory.cjs')
-const { runPromptHook, formatHookConfig, readStdinText } = require('./hook.cjs')
+const { runPromptHook, runStopHook, formatHookConfig, readStdinText } = require('./hook.cjs')
 const { exportMemories, importMemories } = require('./git-sync.cjs')
 const { checkDrift } = require('./drift.cjs')
+const { buildScheduleSpec, scheduleStatus, installSchedule, uninstallSchedule, runScheduledReflection } = require('./schedule.cjs')
+const { bootstrapFromDocs } = require('./bootstrap.cjs')
 
 const MCP_ENTRY = path.resolve(__dirname, 'mcp.cjs')
 const UI_ENTRY = path.resolve(__dirname, 'ui.cjs')
@@ -39,8 +41,14 @@ Usage:
                                                 Print ready-to-use MCP configuration for your AI client
   agent-memory hook prompt [--project <name>] [--limit 3] [--format claude|text]
                                                 Auto-recall relevant leads on UserPromptSubmit hook
-  agent-memory hook config [--client claude] [--npx <spec>]
-                                                Print Claude Code UserPromptSubmit hook config
+  agent-memory hook stop [--project <name>] [--mode nudge|extract] [--format claude|text|json]
+                                                Auto-capture high-signal lessons on Stop/SessionEnd hook
+  agent-memory hook config [--client claude] [--npx <spec>] [--with-stop] [--stop-mode nudge|extract]
+                                                Print Claude Code hook config (add --with-stop for two-way loop)
+  agent-memory schedule <status|show|install|uninstall|run> [--time 21:00] [--notify] [--dry-run]
+                                                Manage automated nightly dream (+ optional IM digest)
+  agent-memory bootstrap [--project <name>] [--path <dir-or-file>] [--apply]
+                                                Bootstrap candidate memories from existing ADRs / docs (preview by default)
   agent-memory export [--out .agent-memory-shared] [--project <name>]
                                                 Export active memories as clean Git-diffable files for PR sharing
   agent-memory import [--from .agent-memory-shared] [--approve] [--project <name>]
@@ -194,18 +202,87 @@ async function runCli(args = process.argv.slice(2)) {
       if (out) console.log(out)
       return
     }
+    if (sub === 'stop') {
+      let project = null
+      let mode = 'nudge'
+      let format = 'claude'
+      for (let i = 0; i < hookArgs.length; i++) {
+        if (hookArgs[i] === '--project' && hookArgs[i + 1]) { project = hookArgs[++i]; continue }
+        if (hookArgs[i] === '--mode' && hookArgs[i + 1]) { mode = hookArgs[++i]; continue }
+        if (hookArgs[i] === '--format' && hookArgs[i + 1]) { format = hookArgs[++i]; continue }
+        throw new Invalid('不支持的 hook stop 参数: ' + hookArgs[i])
+      }
+      const out = await runStopHook({ rawInput: readStdinText(), project, mode, format })
+      if (out) console.log(out)
+      return
+    }
     if (sub === 'config') {
       let client = 'claude'
       let npxSpec = null
+      let withStop = false
+      let stopMode = 'nudge'
       for (let i = 0; i < hookArgs.length; i++) {
         if (hookArgs[i] === '--client' && hookArgs[i + 1]) { client = hookArgs[++i]; continue }
         if (hookArgs[i] === '--npx' && hookArgs[i + 1]) { npxSpec = hookArgs[++i]; continue }
+        if (hookArgs[i] === '--with-stop') { withStop = true; continue }
+        if (hookArgs[i] === '--stop-mode' && hookArgs[i + 1]) { stopMode = hookArgs[++i]; withStop = true; continue }
         throw new Invalid('不支持的 hook config 参数: ' + hookArgs[i])
       }
-      console.log(formatHookConfig({ client, npxSpec }))
+      console.log(formatHookConfig({ client, npxSpec, withStop, stopMode }))
       return
     }
-    throw new Invalid('hook 仅支持 prompt 或 config 子命令')
+    throw new Invalid('hook 仅支持 prompt、stop 或 config 子命令')
+  }
+  if (cmd === 'schedule') {
+    const [sub, ...schedArgs] = rest
+    let time = '21:00'
+    let notify = false
+    let dryRun = false
+    for (let i = 0; i < schedArgs.length; i++) {
+      if (schedArgs[i] === '--time' && schedArgs[i + 1]) { time = schedArgs[++i]; continue }
+      if (schedArgs[i] === '--notify') { notify = true; continue }
+      if (schedArgs[i] === '--dry-run') { dryRun = true; continue }
+      throw new Invalid('不支持的 schedule 参数: ' + schedArgs[i])
+    }
+    const ctx = context(configuration())
+    if (sub === 'status') {
+      console.log(JSON.stringify(scheduleStatus(ctx), null, 2))
+      return
+    }
+    if (sub === 'show') {
+      console.log(JSON.stringify(buildScheduleSpec(ctx, { time, notify }), null, 2))
+      return
+    }
+    if (sub === 'install') {
+      console.log(JSON.stringify(installSchedule(ctx, { time, notify, dryRun }), null, 2))
+      return
+    }
+    if (sub === 'uninstall') {
+      console.log(JSON.stringify(uninstallSchedule(ctx, { dryRun }), null, 2))
+      return
+    }
+    if (sub === 'run') {
+      console.log(JSON.stringify(await runScheduledReflection(ctx, { notify, dryRun }), null, 2))
+      return
+    }
+    throw new Invalid('schedule 仅支持 status、show、install、uninstall 或 run 子命令')
+  }
+  if (cmd === 'bootstrap') {
+    let project = null
+    let apply = false
+    let limit = 30
+    const paths = []
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === '--project' && rest[i + 1]) { project = rest[++i]; continue }
+      if (rest[i] === '--path' && rest[i + 1]) { paths.push(rest[++i]); continue }
+      if (rest[i] === '--limit' && rest[i + 1]) { limit = Number(rest[++i]); continue }
+      if (rest[i] === '--apply') { apply = true; continue }
+      if (rest[i] === '--dry-run') { apply = false; continue }
+      throw new Invalid('不支持的 bootstrap 参数: ' + rest[i])
+    }
+    const ctx = context(configuration())
+    console.log(JSON.stringify(bootstrapFromDocs(ctx, { project, paths, apply, limit }), null, 2))
+    return
   }
   if (cmd === 'export') {
     let outDir = '.agent-memory-shared'

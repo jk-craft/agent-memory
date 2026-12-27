@@ -71,8 +71,9 @@ test('MCP Server stdio 全生命周期：initialize → tools/resources/prompts 
   assert.deepEqual((await request({ jsonrpc: '2.0', id: 2, method: 'ping' })).result, {})
 
   const tools = (await request({ jsonrpc: '2.0', id: 3, method: 'tools/list' })).result.tools
-  assert.equal(tools.length, 13)
+  assert.equal(tools.length, 14)
   assert.ok(tools.some(t => t.name === 'memory_drift'))
+  assert.ok(tools.some(t => t.name === 'memory_bootstrap'))
   const resources = (await request({ jsonrpc: '2.0', id: 4, method: 'resources/list' })).result.resources
   assert.equal(resources.length, 2)
   const pluginsRes = await request({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'memory://plugins' } })

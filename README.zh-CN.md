@@ -144,7 +144,7 @@ agent-memory recall my-app '缓存 刷新租约'
 
 ## MCP 暴露给 AI 的全部能力
 
-连接 `agent-memory-mcp` 后，AI 客户端将获得 13 个结构化 Tools、2 个只读 Resources 与 2 个内置 Prompts：
+连接 `agent-memory-mcp` 后，AI 客户端将获得 14 个结构化 Tools、2 个只读 Resources 与 2 个内置 Prompts：
 
 | MCP Tool | 作用 |
 | --- | --- |
@@ -159,6 +159,7 @@ agent-memory recall my-app '缓存 刷新租约'
 | `memory_stats` | 查看脱敏命中率、采用率与纠偏统计 |
 | `memory_doctor` | 执行只读环境、快照、混合检索与插件自检 |
 | `memory_drift` | 检测生效记忆的源码证据漂移（缺失/越界/行号偏移/即将过期，只读） |
+| `memory_bootstrap` | 从现有 ADR / 架构文档冷启动提取候选记忆（默认预览，`apply=true` 写入待审） |
 | `memory_plugins` | 列出全部可选办公软件插件及启用状态 |
 | `memory_init` | 经用户确认后初始化工作区记忆库 |
 
@@ -220,15 +221,39 @@ agent-memory drift --project my-app --repo /path/to/repo
 
 ---
 
-## 自动召回 Hook（无感注入上下文）
+## 自动沉淀闭环：双向 Hook、定时反思与文档冷启动
 
-不必只靠 AI 自觉调用 `memory_recall`——在 Claude Code 中挂载轻量 `UserPromptSubmit` Hook，每次发问自动在 15ms 内用 SQLite FTS5 召回相关记忆线索并注入上下文：
+### 1. 双向 Hook：对话前自动召回（`UserPromptSubmit`）+ 对话后自动捕获（`Stop`）
+
+- **对话前（`UserPromptSubmit`）**：毫秒级用本地 SQLite FTS5 自动召回相关线索并注入上下文。
+- **对话后（`Stop`）**：检测高信号纠偏/踩坑结论（内置 `stop_hook_active` 防死循环 + 去重冷却），支持双模式且**永不自动生效，全部进待审队列**：
+  - **`nudge` 轻推模式（默认，零额外 API Key）**：在回合结束前提醒当前 Agent 自行总结并调用 `memory_capture_check → memory_capture` 提交草稿。
+  - **`extract` 后台提炼模式（可选本地 Ollama / OpenAI 兼容接口）**：环境变量配置 `AGENT_MEMORY_EXTRACT_MODEL` 与 `AGENT_MEMORY_EXTRACT_URL`（默认本机 `127.0.0.1:11434`），后台提炼结构化候选并通过隐私/格式校验写入待审。
 
 ```bash
-# 一键输出 ~/.claude/settings.json 所需的 Hook 配置
-agent-memory hook config --client claude
+# 一键输出含「自动召回 + 自动捕获」双向 Hook 的 ~/.claude/settings.json 片段
+agent-memory hook config --client claude --with-stop
 # 或零克隆 npx 方式：
-npx -y github:jk-craft/agent-memory hook config --client claude --npx github:jk-craft/agent-memory
+npx -y github:jk-craft/agent-memory hook config --client claude --with-stop --npx github:jk-craft/agent-memory
+```
+
+### 2. 跨平台定时反思守护（`agent-memory schedule`）
+
+一键接入系统原生调度器（macOS `launchd` / Linux `cron` / Windows `schtasks`），每晚自动跑 `dream` 并可选通过已启用的办公插件推送摘要：
+
+```bash
+agent-memory schedule install --time 21:00 --notify --dry-run   # 预览生成的系统定时配置
+agent-memory schedule install --time 21:00 --notify             # 安装每晚自动反思任务
+agent-memory schedule run --notify --dry-run                    # 立即演练一次完整反思周期
+```
+
+### 3. 现有文档冷启动导入（`agent-memory bootstrap`）
+
+新仓库空库不知从何填起？自动扫描仓库已有的 `docs/adr/`、`ARCHITECTURE.md`、`CONTRIBUTING.md`、`RUNBOOK.md` 或故障复盘文档，经隐私脱敏预检后批量生成待审候选（同步支持 MCP `memory_bootstrap` 与本地工作台「提交候选」页签可视化预览导入）：
+
+```bash
+agent-memory bootstrap --project my-app                  # 只读预览提取结果（不写盘）
+agent-memory bootstrap --project my-app --apply          # 批量导入至待审队列（由负责人一键审核）
 ```
 
 ---

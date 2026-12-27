@@ -48,6 +48,8 @@ export default function App() {
     project: '', topic: '', kind: 'rule', condition: '', finding: '', exception: '', evidence: '', aliases: '', intentDoc: '',
   })
   const [capCheckMsg, setCapCheckMsg] = useState(null)
+  const [bootstrapPaths, setBootstrapPaths] = useState('')
+  const [bootstrapPreview, setBootstrapPreview] = useState(null)
 
   const [gitDir, setGitDir] = useState('.agent-memory-shared')
   const [gitProject, setGitProject] = useState('all')
@@ -487,6 +489,36 @@ export default function App() {
     if (health) setState(prev => (prev ? { ...prev, health } : prev))
   }
 
+  const handleBootstrap = async apply => {
+    const res = await runAction(
+      () => apiFetch('/api/bootstrap', {
+        project: capForm.project || state?.instance?.projects?.[0],
+        paths: bootstrapPaths,
+        apply,
+      }),
+      r => (apply
+        ? (lang === 'zh' ? `已从文档导入 ${r.staged} 条候选至待审队列` : `Staged ${r.staged} doc candidates to pending review`)
+        : (lang === 'zh' ? `扫描 ${r.filesScanned.length} 份文档，提取 ${r.extracted} 条候选` : `Scanned ${r.filesScanned.length} docs, found ${r.extracted} candidates`)),
+    )
+    if (res) {
+      if (apply) {
+        setBootstrapPreview(null)
+        await refresh()
+        setTab('review')
+      } else {
+        setBootstrapPreview(res)
+      }
+    }
+  }
+
+  const handleRunSchedule = async () => {
+    const res = await runAction(
+      () => apiFetch('/api/schedule/run', { notify: false }),
+      r => (lang === 'zh' ? `定时整理完成：候选 ${r.candidates}，待审 ${r.unresolved}` : `Reflection done: ${r.candidates} candidates, ${r.unresolved} open`),
+    )
+    if (res) await refresh()
+  }
+
   const npxJson = useMemo(
     () => JSON.stringify({ mcpServers: { 'agent-memory': { command: 'npx', args: ['-y', npxRepo, 'mcp'] } } }, null, 2),
     [npxRepo],
@@ -735,12 +767,17 @@ export default function App() {
               <TabsContent value="capture">
                 <CaptureTab
                   t={t}
+                  lang={lang}
                   busy={busy}
                   projects={state.instance.projects}
                   capForm={capForm}
                   setCapForm={setCapForm}
                   capCheckMsg={capCheckMsg}
                   onCapture={handleCapture}
+                  bootstrapPaths={bootstrapPaths}
+                  setBootstrapPaths={setBootstrapPaths}
+                  bootstrapPreview={bootstrapPreview}
+                  onBootstrap={handleBootstrap}
                 />
               </TabsContent>
 
@@ -787,6 +824,7 @@ export default function App() {
                   onAddProject={handleAddProject}
                   onRemoveProject={handleRemoveProject}
                   onRunDoctor={handleRunDoctor}
+                  onRunSchedule={handleRunSchedule}
                   showToast={showToast}
                 />
               </TabsContent>
