@@ -12,20 +12,29 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type {
+  AssertTripleInput,
+  AssertTripleResult,
   BiTemporalRevision,
+  CoreBlockHistoryEntry,
+  CoreMemoryBlock,
+  EpisodeOutcome,
+  EpisodicMemory,
   GraphEdge,
   GraphEdgeRelation,
   GraphNeighborhood,
   GraphNode,
   GraphNodeType,
+  LogEpisodeInput,
   MemoryKind,
   MemoryRecord,
   MemorySource,
+  SemanticTriple,
   TrustLevel,
 } from '../types/memory.ts'
+import { randomUUID } from 'node:crypto'
 import { buildIndexDocument, escapeFtsToken, tokenizeCodeText } from '../retrieval/tokenizer.ts'
 
-const SCHEMA_VERSION = 4
+const SCHEMA_VERSION = 5
 
 const SCHEMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -134,6 +143,103 @@ CREATE TABLE IF NOT EXISTS memory_vectors (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (memory_id, revision, model)
 );
+
+-- Tier 1: Core Working Memory Blocks (Letta/MemGPT self-editing always-hot context blocks)
+CREATE TABLE IF NOT EXISTS core_memory_blocks (
+  block_key TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  content TEXT NOT NULL DEFAULT '',
+  char_limit INTEGER NOT NULL DEFAULT 1500,
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT 'system'
+);
+
+CREATE TABLE IF NOT EXISTS core_block_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  block_key TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  operation TEXT NOT NULL,
+  previous_content TEXT NOT NULL,
+  new_content TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT NOT NULL
+);
+
+-- Tier 2: Episodic Memory (cross-session trial-and-error experiences with Ebbinghaus activation)
+CREATE TABLE IF NOT EXISTS episodic_memories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  episode_id TEXT NOT NULL UNIQUE,
+  project TEXT NOT NULL,
+  session_id TEXT,
+  goal TEXT NOT NULL,
+  attempts_json TEXT NOT NULL DEFAULT '[]',
+  failures_json TEXT NOT NULL DEFAULT '[]',
+  resolution TEXT NOT NULL,
+  files_json TEXT NOT NULL DEFAULT '[]',
+  symbols_json TEXT NOT NULL DEFAULT '[]',
+  outcome TEXT NOT NULL DEFAULT 'solved',
+  importance REAL NOT NULL DEFAULT 0.65,
+  stability_days REAL NOT NULL DEFAULT 14.0,
+  recall_count INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0,
+  promoted_memory_id TEXT,
+  search_tokens TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_recalled_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_episodic_project ON episodic_memories(project, archived, last_recalled_at DESC);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS episodic_fts USING fts5(
+  episode_id UNINDEXED,
+  project UNINDEXED,
+  goal,
+  failures,
+  resolution,
+  search_tokens,
+  content='episodic_memories',
+  content_rowid='id',
+  tokenize='unicode61'
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_episodic_ai AFTER INSERT ON episodic_memories BEGIN
+  INSERT INTO episodic_fts(rowid, episode_id, project, goal, failures, resolution, search_tokens)
+  VALUES (new.id, new.episode_id, new.project, new.goal, new.failures_json, new.resolution, new.search_tokens);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_episodic_ad AFTER DELETE ON episodic_memories BEGIN
+  INSERT INTO episodic_fts(episodic_fts, rowid, episode_id, project, goal, failures, resolution, search_tokens)
+  VALUES ('delete', old.id, old.episode_id, old.project, old.goal, old.failures_json, old.resolution, old.search_tokens);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_episodic_au AFTER UPDATE ON episodic_memories BEGIN
+  INSERT INTO episodic_fts(episodic_fts, rowid, episode_id, project, goal, failures, resolution, search_tokens)
+  VALUES ('delete', old.id, old.episode_id, old.project, old.goal, old.failures_json, old.resolution, old.search_tokens);
+  INSERT INTO episodic_fts(rowid, episode_id, project, goal, failures, resolution, search_tokens)
+  VALUES (new.id, new.episode_id, new.project, new.goal, new.failures_json, new.resolution, new.search_tokens);
+END;
+
+-- Tier 3: Bi-Temporal Semantic Fact Triples (Entity-Predicate-Object with auto-supersession)
+CREATE TABLE IF NOT EXISTS semantic_triples (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  predicate TEXT NOT NULL,
+  object TEXT NOT NULL,
+  subject_norm TEXT NOT NULL,
+  predicate_norm TEXT NOT NULL,
+  object_norm TEXT NOT NULL,
+  confidence REAL NOT NULL DEFAULT 0.85,
+  source_episode_id TEXT,
+  evidence TEXT,
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  recorded_at TEXT NOT NULL,
+  superseded_by INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_triples_active ON semantic_triples(project, valid_to, subject_norm, predicate_norm);
 `
 
 interface RevisionRow {
@@ -237,6 +343,148 @@ export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
   }
   if (normA === 0 || normB === 0) return 0
   return dot / (Math.sqrt(normA) * Math.sqrt(normB))
+}
+
+const SECRET_BLOCK_GUARD = /(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{8,}|eyJ[\w-]+\.[\w-]+\.[\w-]+|BEGIN .*PRIVATE KEY|(?:password|secret|api[_-]?key|token)\s*[:=]\s*\S+/iu
+
+const DEFAULT_CORE_BLOCKS: Array<{ key: string; label: string; charLimit: number }> = [
+  { key: 'user_preferences', label: 'User Preferences & Coding Style', charLimit: 1200 },
+  { key: 'active_task', label: 'Active Task & Working Scratchpad', charLimit: 1500 },
+  { key: 'project_context', label: 'Project Architecture Persona', charLimit: 1500 },
+  { key: 'hot_constraints', label: 'Always-On Critical Guardrails', charLimit: 1200 },
+]
+
+/**
+ * Ebbinghaus / ACT-R Cognitive Activation Curve:
+ *   activation = importance * exp(-ageDays / stabilityDays) * (1 + 0.35 * ln(1 + recallCount))
+ * - Decays exponentially with time since last recall
+ * - Spaced repetition: every recall boosts recallCount AND widens stabilityDays
+ */
+export function computeEpisodeActivation(params: {
+  importance: number
+  lastRecalledAt: string
+  stabilityDays: number
+  recallCount: number
+  nowIso?: string
+}): number {
+  const nowMs = Date.parse(params.nowIso ?? new Date().toISOString())
+  const lastMs = Date.parse(params.lastRecalledAt)
+  const ageDays = Number.isFinite(nowMs) && Number.isFinite(lastMs)
+    ? Math.max(0, (nowMs - lastMs) / 86_400_000)
+    : 0
+  const stability = Math.max(1, params.stabilityDays || 14)
+  const recencyDecay = Math.exp(-ageDays / stability)
+  const freqBoost = 1 + 0.35 * Math.log(1 + Math.max(0, params.recallCount || 0))
+  const importance = Math.max(0.1, Math.min(1.0, params.importance || 0.65))
+  return Number(Math.min(1.5, importance * recencyDecay * freqBoost).toFixed(4))
+}
+
+function normKey(raw: string): string {
+  return String(raw || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+interface CoreBlockRow {
+  block_key: string
+  label: string
+  content: string
+  char_limit: number
+  version: number
+  updated_at: string
+  updated_by: string
+}
+
+interface EpisodeRow {
+  id: number
+  episode_id: string
+  project: string
+  session_id: string | null
+  goal: string
+  attempts_json: string
+  failures_json: string
+  resolution: string
+  files_json: string
+  symbols_json: string
+  outcome: string
+  importance: number
+  stability_days: number
+  recall_count: number
+  archived: number
+  promoted_memory_id: string | null
+  created_at: string
+  last_recalled_at: string
+}
+
+interface TripleRow {
+  id: number
+  project: string
+  subject: string
+  predicate: string
+  object: string
+  confidence: number
+  source_episode_id: string | null
+  evidence: string | null
+  valid_from: string
+  valid_to: string | null
+  recorded_at: string
+  superseded_by: number | null
+}
+
+function rowToCoreBlock(r: CoreBlockRow): CoreMemoryBlock {
+  return {
+    blockKey: r.block_key,
+    label: r.label,
+    content: r.content,
+    charLimit: r.char_limit,
+    version: r.version,
+    updatedAt: r.updated_at,
+    updatedBy: r.updated_by,
+  }
+}
+
+function rowToEpisode(r: EpisodeRow, nowIso?: string): EpisodicMemory {
+  return {
+    episodeId: r.episode_id,
+    project: r.project,
+    sessionId: r.session_id ?? null,
+    goal: r.goal,
+    attempts: JSON.parse(r.attempts_json || '[]') as string[],
+    failures: JSON.parse(r.failures_json || '[]') as string[],
+    resolution: r.resolution,
+    files: JSON.parse(r.files_json || '[]') as string[],
+    symbols: JSON.parse(r.symbols_json || '[]') as string[],
+    outcome: (r.outcome || 'solved') as EpisodeOutcome,
+    importance: r.importance,
+    stabilityDays: r.stability_days,
+    recallCount: r.recall_count,
+    activation: computeEpisodeActivation({
+      importance: r.importance,
+      lastRecalledAt: r.last_recalled_at,
+      stabilityDays: r.stability_days,
+      recallCount: r.recall_count,
+      nowIso,
+    }),
+    archived: Boolean(r.archived),
+    promotedMemoryId: r.promoted_memory_id ?? null,
+    createdAt: r.created_at,
+    lastRecalledAt: r.last_recalled_at,
+  }
+}
+
+function rowToTriple(r: TripleRow): SemanticTriple {
+  return {
+    id: r.id,
+    project: r.project,
+    subject: r.subject,
+    predicate: r.predicate,
+    object: r.object,
+    confidence: r.confidence,
+    sourceEpisodeId: r.source_episode_id ?? null,
+    evidence: r.evidence ?? null,
+    validFrom: r.valid_from,
+    validTo: r.valid_to ?? null,
+    recordedAt: r.recorded_at,
+    supersededBy: r.superseded_by ?? null,
+  }
 }
 
 export class SqliteMemoryEngine {
@@ -639,8 +887,419 @@ export class SqliteMemoryEngine {
     return { centerId: startId, depth: maxDepth, nodes, edges, relatedMemoryIds }
   }
 
+  // ==========================================================================
+  // Tier 1: Self-Editing Core Working Memory Blocks (Letta / MemGPT style)
+  // ==========================================================================
+
+  ensureDefaultCoreBlocks(nowIso = new Date().toISOString()): CoreMemoryBlock[] {
+    const stmt = this.db.prepare(`
+      INSERT OR IGNORE INTO core_memory_blocks(block_key, label, content, char_limit, version, updated_at, updated_by)
+      VALUES (?, ?, '', ?, 1, ?, 'system')
+    `)
+    for (const b of DEFAULT_CORE_BLOCKS) {
+      stmt.run(b.key, b.label, b.charLimit, nowIso)
+    }
+    return this.listCoreBlocks()
+  }
+
+  listCoreBlocks(): CoreMemoryBlock[] {
+    const rows = this.db.prepare(
+      'SELECT * FROM core_memory_blocks ORDER BY block_key ASC'
+    ).all() as unknown as CoreBlockRow[]
+    return rows.map(rowToCoreBlock)
+  }
+
+  getCoreBlock(blockKey: string): CoreMemoryBlock | null {
+    const row = this.db.prepare(
+      'SELECT * FROM core_memory_blocks WHERE block_key = ?'
+    ).get(blockKey) as unknown as CoreBlockRow | undefined
+    return row ? rowToCoreBlock(row) : null
+  }
+
+  updateCoreBlock(params: {
+    blockKey: string
+    operation: 'replace' | 'append' | 'clear'
+    content?: string
+    label?: string
+    charLimit?: number
+    updatedBy?: string
+    nowIso?: string
+  }): CoreMemoryBlock {
+    const key = String(params.blockKey || '').trim()
+    if (!/^[a-zA-Z0-9_-]{2,48}$/.test(key)) {
+      throw new Error(`Invalid Core Memory block key: ${key}`)
+    }
+    const incoming = String(params.content ?? '').trim()
+    if (incoming && SECRET_BLOCK_GUARD.test(incoming)) {
+      throw new Error('Core Memory block rejected: suspected secret/credential detected')
+    }
+    const nowIso = params.nowIso ?? new Date().toISOString()
+    const updatedBy = params.updatedBy ?? 'agent'
+
+    return this.runTransaction(() => {
+      const existing = this.getCoreBlock(key)
+      const charLimit = Math.max(200, Math.min(4000, params.charLimit ?? existing?.charLimit ?? 1500))
+      const label = params.label ?? existing?.label ?? key
+      const prevContent = existing?.content ?? ''
+
+      let nextContent = ''
+      if (params.operation === 'clear') {
+        nextContent = ''
+      } else if (params.operation === 'append') {
+        nextContent = prevContent ? `${prevContent}\n${incoming}` : incoming
+      } else {
+        nextContent = incoming
+      }
+
+      if (nextContent.length > charLimit) {
+        throw new Error(`Core Memory block "${key}" exceeds char budget (${nextContent.length}/${charLimit}). Compact or replace instead of blindly appending.`)
+      }
+
+      const nextVersion = existing ? existing.version + 1 : 1
+      this.db.prepare(`
+        INSERT INTO core_memory_blocks(block_key, label, content, char_limit, version, updated_at, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(block_key) DO UPDATE SET
+          label = excluded.label,
+          content = excluded.content,
+          char_limit = excluded.char_limit,
+          version = excluded.version,
+          updated_at = excluded.updated_at,
+          updated_by = excluded.updated_by
+      `).run(key, label, nextContent, charLimit, nextVersion, nowIso, updatedBy)
+
+      this.db.prepare(`
+        INSERT INTO core_block_history(block_key, version, operation, previous_content, new_content, updated_at, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(key, nextVersion, params.operation, prevContent, nextContent, nowIso, updatedBy)
+
+      return this.getCoreBlock(key)!
+    })
+  }
+
+  getCoreBlockHistory(blockKey: string, limit = 20): CoreBlockHistoryEntry[] {
+    const rows = this.db.prepare(
+      'SELECT * FROM core_block_history WHERE block_key = ? ORDER BY version DESC LIMIT ?'
+    ).all(blockKey, limit) as unknown as Array<{
+      id: number
+      block_key: string
+      version: number
+      operation: string
+      previous_content: string
+      new_content: string
+      updated_at: string
+      updated_by: string
+    }>
+    return rows.map(r => ({
+      id: r.id,
+      blockKey: r.block_key,
+      version: r.version,
+      operation: r.operation as CoreBlockHistoryEntry['operation'],
+      previousContent: r.previous_content,
+      newContent: r.new_content,
+      updatedAt: r.updated_at,
+      updatedBy: r.updated_by,
+    }))
+  }
+
+  // ==========================================================================
+  // Tier 2: Episodic Memory (Cross-Session Trial-and-Error + Ebbinghaus Decay)
+  // ==========================================================================
+
+  logEpisode(input: LogEpisodeInput): EpisodicMemory {
+    const goal = String(input.goal || '').trim()
+    const resolution = String(input.resolution || '').trim()
+    if (!goal || !resolution) throw new Error('Episode requires non-empty goal and resolution')
+    const combinedText = [goal, resolution, ...(input.attempts ?? []), ...(input.failures ?? [])].join(' ')
+    if (SECRET_BLOCK_GUARD.test(combinedText)) {
+      throw new Error('Episode rejected: suspected secret/credential detected')
+    }
+
+    const nowIso = input.createdAt ?? new Date().toISOString()
+    const episodeId = `ep_${randomUUID().replace(/-/g, '').slice(0, 12)}`
+    const attempts = (input.attempts ?? []).map(s => s.trim()).filter(Boolean)
+    const failures = (input.failures ?? []).map(s => s.trim()).filter(Boolean)
+    const files = (input.files ?? []).map(s => s.trim()).filter(Boolean)
+    const symbols = (input.symbols ?? []).map(s => s.trim()).filter(Boolean)
+    const outcome: EpisodeOutcome = input.outcome ?? 'solved'
+    const importance = Math.max(0.1, Math.min(1.0, input.importance ?? (failures.length > 0 ? 0.78 : 0.62)))
+    const searchTokens = tokenizeCodeText(
+      [goal, ...attempts, ...failures, resolution, ...files, ...symbols].join(' '),
+      { dropStopwords: false },
+    ).join(' ')
+
+    return this.runTransaction(() => {
+      this.db.prepare(`
+        INSERT INTO episodic_memories (
+          episode_id, project, session_id, goal, attempts_json, failures_json, resolution,
+          files_json, symbols_json, outcome, importance, stability_days, recall_count,
+          archived, promoted_memory_id, search_tokens, created_at, last_recalled_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 14.0, 0, 0, NULL, ?, ?, ?)
+      `).run(
+        episodeId,
+        input.project,
+        input.sessionId ?? null,
+        goal,
+        JSON.stringify(attempts),
+        JSON.stringify(failures),
+        resolution,
+        JSON.stringify(files),
+        JSON.stringify(symbols),
+        outcome,
+        importance,
+        searchTokens,
+        nowIso,
+        nowIso,
+      )
+      const row = this.db.prepare('SELECT * FROM episodic_memories WHERE episode_id = ?').get(episodeId) as unknown as EpisodeRow
+      return rowToEpisode(row, nowIso)
+    })
+  }
+
+  listEpisodes({
+    project = null,
+    includeArchived = false,
+    limit = 50,
+    nowIso = new Date().toISOString(),
+  }: { project?: string | null; includeArchived?: boolean; limit?: number; nowIso?: string } = {}): EpisodicMemory[] {
+    const clauses: string[] = []
+    const params: Array<string | number> = []
+    if (project && project !== 'all') {
+      clauses.push('project = ?')
+      params.push(project)
+    }
+    if (!includeArchived) clauses.push('archived = 0')
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+    params.push(limit)
+    const rows = this.db.prepare(
+      `SELECT * FROM episodic_memories ${where} ORDER BY last_recalled_at DESC LIMIT ?`
+    ).all(...params) as unknown as EpisodeRow[]
+    return rows.map(r => rowToEpisode(r, nowIso)).sort((a, b) => b.activation - a.activation)
+  }
+
+  searchEpisodes(query: string, {
+    project = null,
+    limit = 5,
+    includeArchived = false,
+    reinforce = true,
+    nowIso = new Date().toISOString(),
+  }: { project?: string | null; limit?: number; includeArchived?: boolean; reinforce?: boolean; nowIso?: string } = {}): Array<{ episode: EpisodicMemory; score: number }> {
+    const tokens = tokenizeCodeText(query)
+    if (!tokens.length) return []
+    const ftsQuery = tokens.map(escapeFtsToken).join(' OR ')
+
+    const clauses = ['episodic_fts MATCH ?']
+    const params: Array<string | number> = [ftsQuery]
+    if (project && project !== 'all') {
+      clauses.push('e.project = ?')
+      params.push(project)
+    }
+    if (!includeArchived) clauses.push('e.archived = 0')
+    params.push(limit * 3)
+
+    const rows = this.db.prepare(`
+      SELECT e.*, bm25(episodic_fts, 0.0, 0.0, 2.5, 2.0, 2.2, 1.8) AS rank_score
+        FROM episodic_fts
+        JOIN episodic_memories e ON e.id = episodic_fts.rowid
+       WHERE ${clauses.join(' AND ')}
+       ORDER BY rank_score ASC
+       LIMIT ?
+    `).all(...params) as unknown as Array<EpisodeRow & { rank_score: number }>
+
+    const scored = rows.map((row, idx) => {
+      const ep = rowToEpisode(row, nowIso)
+      // Blend lexical rank with cognitive activation strength (ACT-R style)
+      const lexicalScore = 1 / (1 + idx * 0.35)
+      const score = Number((lexicalScore * 0.65 + ep.activation * 0.35).toFixed(4))
+      return { episode: ep, score }
+    })
+    scored.sort((a, b) => b.score - a.score)
+    const top = scored.slice(0, limit)
+
+    if (reinforce && top.length > 0) {
+      const reinforceStmt = this.db.prepare(`
+        UPDATE episodic_memories
+           SET recall_count = recall_count + 1,
+               stability_days = MIN(365.0, stability_days * 1.45),
+               last_recalled_at = ?
+         WHERE episode_id = ?
+      `)
+      this.runTransaction(() => {
+        for (const item of top) {
+          reinforceStmt.run(nowIso, item.episode.episodeId)
+          item.episode.recallCount += 1
+          item.episode.stabilityDays = Math.min(365, Number((item.episode.stabilityDays * 1.45).toFixed(2)))
+          item.episode.lastRecalledAt = nowIso
+          item.episode.activation = computeEpisodeActivation({
+            importance: item.episode.importance,
+            lastRecalledAt: nowIso,
+            stabilityDays: item.episode.stabilityDays,
+            recallCount: item.episode.recallCount,
+            nowIso,
+          })
+        }
+      })
+    }
+
+    return top
+  }
+
+  archiveEpisode(episodeId: string): void {
+    this.db.prepare('UPDATE episodic_memories SET archived = 1 WHERE episode_id = ?').run(episodeId)
+  }
+
+  markEpisodePromoted(episodeId: string, memoryId: string): void {
+    this.db.prepare('UPDATE episodic_memories SET promoted_memory_id = ? WHERE episode_id = ?').run(memoryId, episodeId)
+  }
+
+  // ==========================================================================
+  // Tier 3: Bi-Temporal Semantic Triples with Automatic Contradiction Supersession
+  // ==========================================================================
+
+  assertTriple(input: AssertTripleInput, nowIso = new Date().toISOString()): AssertTripleResult {
+    const subject = String(input.subject || '').trim()
+    const predicate = String(input.predicate || '').trim()
+    const object = String(input.object || '').trim()
+    if (!subject || !predicate || !object) {
+      throw new Error('Semantic triple requires non-empty subject, predicate, and object')
+    }
+    if (SECRET_BLOCK_GUARD.test(`${subject} ${predicate} ${object}`)) {
+      throw new Error('Semantic triple rejected: suspected secret/credential detected')
+    }
+
+    const sNorm = normKey(subject)
+    const pNorm = normKey(predicate)
+    const oNorm = normKey(object)
+    const validFrom = input.validFrom ?? nowIso
+    const confidence = Math.max(0.1, Math.min(1.0, input.confidence ?? 0.85))
+
+    return this.runTransaction(() => {
+      const activeSame = this.db.prepare(`
+        SELECT * FROM semantic_triples
+         WHERE project = ? AND subject_norm = ? AND predicate_norm = ? AND valid_to IS NULL
+      `).all(input.project, sNorm, pNorm) as unknown as TripleRow[]
+
+      // Case 1: Identical fact already active -> reinforce confidence
+      const exact = activeSame.find(r => normKey(r.object) === oNorm)
+      if (exact) {
+        const boosted = Number(Math.min(1.0, exact.confidence + 0.05).toFixed(3))
+        this.db.prepare('UPDATE semantic_triples SET confidence = ?, recorded_at = ? WHERE id = ?')
+          .run(boosted, nowIso, exact.id)
+        const updated = this.db.prepare('SELECT * FROM semantic_triples WHERE id = ?').get(exact.id) as unknown as TripleRow
+        return { triple: rowToTriple(updated), action: 'reinforced', supersededTriples: [] }
+      }
+
+      // Case 2: Insert new fact, and bi-temporally supersede conflicting active `(subject, predicate)` facts!
+      const info = this.db.prepare(`
+        INSERT INTO semantic_triples (
+          project, subject, predicate, object,
+          subject_norm, predicate_norm, object_norm,
+          confidence, source_episode_id, evidence, valid_from, valid_to, recorded_at, superseded_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)
+      `).run(
+        input.project,
+        subject,
+        predicate,
+        object,
+        sNorm,
+        pNorm,
+        oNorm,
+        confidence,
+        input.sourceEpisodeId ?? null,
+        input.evidence ?? null,
+        validFrom,
+        nowIso,
+      )
+      const newId = Number(info.lastInsertRowid)
+
+      const supersededTriples: SemanticTriple[] = []
+      if (activeSame.length > 0) {
+        const closeStmt = this.db.prepare(
+          'UPDATE semantic_triples SET valid_to = ?, superseded_by = ? WHERE id = ?'
+        )
+        for (const old of activeSame) {
+          closeStmt.run(validFrom, newId, old.id)
+          supersededTriples.push({ ...rowToTriple(old), validTo: validFrom, supersededBy: newId })
+        }
+      }
+
+      // Mirror semantic triple into graph_nodes & graph_edges so multi-hop CTE sees entity relationships
+      const upsertNode = this.db.prepare(`
+        INSERT INTO graph_nodes(id, type, label, project, metadata_json)
+        VALUES (?, 'concept', ?, ?, '{}')
+        ON CONFLICT(id) DO UPDATE SET label = excluded.label
+      `)
+      const subNode = `ent:${input.project}:${sNorm}`
+      const objNode = `ent:${input.project}:${oNorm}`
+      upsertNode.run(subNode, subject, input.project)
+      upsertNode.run(objNode, object, input.project)
+      if (supersededTriples.length) {
+        for (const old of supersededTriples) {
+          this.db.prepare(`
+            UPDATE graph_edges SET valid_to = ?
+             WHERE source_id = ? AND target_id = ? AND relation = 'related_to' AND valid_to IS NULL
+          `).run(validFrom, subNode, `ent:${input.project}:${normKey(old.object)}`)
+        }
+      }
+      this.db.prepare(`
+        INSERT INTO graph_edges(source_id, target_id, relation, weight, valid_from, valid_to)
+        VALUES (?, ?, 'related_to', ?, ?, NULL)
+        ON CONFLICT(source_id, target_id, relation) DO UPDATE SET weight = excluded.weight, valid_to = NULL
+      `).run(subNode, objNode, confidence, validFrom)
+
+      const created = this.db.prepare('SELECT * FROM semantic_triples WHERE id = ?').get(newId) as unknown as TripleRow
+      return {
+        triple: rowToTriple(created),
+        action: supersededTriples.length > 0 ? 'superseded' : 'inserted',
+        supersededTriples,
+      }
+    })
+  }
+
+  listTriples({
+    project = null,
+    includeSuperseded = false,
+    asOf = null,
+    limit = 100,
+  }: { project?: string | null; includeSuperseded?: boolean; asOf?: string | null; limit?: number } = {}): SemanticTriple[] {
+    const clauses: string[] = []
+    const params: Array<string | number> = []
+    if (project && project !== 'all') {
+      clauses.push('project = ?')
+      params.push(project)
+    }
+    if (asOf) {
+      clauses.push('valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)')
+      params.push(asOf, asOf)
+    } else if (!includeSuperseded) {
+      clauses.push('valid_to IS NULL')
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+    params.push(limit)
+    const rows = this.db.prepare(
+      `SELECT * FROM semantic_triples ${where} ORDER BY recorded_at DESC, id DESC LIMIT ?`
+    ).all(...params) as unknown as TripleRow[]
+    return rows.map(rowToTriple)
+  }
+
+  searchTriples(query: string, { project = null, limit = 8 }: { project?: string | null; limit?: number } = {}): SemanticTriple[] {
+    const tokens = tokenizeCodeText(query)
+    if (!tokens.length) return []
+    const active = this.listTriples({ project, includeSuperseded: false, limit: 200 })
+    const scored = active
+      .map(t => {
+        const text = `${t.subject} ${t.predicate} ${t.object}`.toLowerCase()
+        const toks = new Set(tokenizeCodeText(text, { dropStopwords: false }))
+        const hits = tokens.filter(q => text.includes(q) || toks.has(q)).length
+        return { triple: t, score: hits * t.confidence }
+      })
+      .filter(x => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+    return scored.slice(0, limit).map(x => x.triple)
+  }
+
   /**
-   * Return lightweight engine telemetry (journal mode, node/edge/revision/vector counts).
+   * Return lightweight engine telemetry across all 4 cognitive tiers.
    */
   stats(): {
     schemaVersion: number
@@ -650,6 +1309,11 @@ export class SqliteMemoryEngine {
     graphNodes: number
     graphEdges: number
     vectors: number
+    coreBlocks: number
+    activeEpisodes: number
+    archivedEpisodes: number
+    activeTriples: number
+    supersededTriples: number
   } {
     const jm = this.db.prepare('PRAGMA journal_mode').get() as unknown as { journal_mode?: string }
     const count = (sql: string) => ((this.db.prepare(sql).get() as unknown as { c: number })?.c ?? 0)
@@ -661,6 +1325,11 @@ export class SqliteMemoryEngine {
       graphNodes: count('SELECT COUNT(*) AS c FROM graph_nodes'),
       graphEdges: count('SELECT COUNT(*) AS c FROM graph_edges WHERE valid_to IS NULL'),
       vectors: count('SELECT COUNT(*) AS c FROM memory_vectors'),
+      coreBlocks: count('SELECT COUNT(*) AS c FROM core_memory_blocks'),
+      activeEpisodes: count('SELECT COUNT(*) AS c FROM episodic_memories WHERE archived = 0'),
+      archivedEpisodes: count('SELECT COUNT(*) AS c FROM episodic_memories WHERE archived = 1'),
+      activeTriples: count('SELECT COUNT(*) AS c FROM semantic_triples WHERE valid_to IS NULL'),
+      supersededTriples: count('SELECT COUNT(*) AS c FROM semantic_triples WHERE valid_to IS NOT NULL'),
     }
   }
 }

@@ -1,15 +1,15 @@
 # Agent Memory
 
 <p align="center">
-  <strong>面向 AI 编程 Agent 与研发团队的受控项目长期记忆系统</strong><br/>
-  <em>标准 MCP Server · 自动召回 Hook · 本地 Web 工作台 · Git PR 团队共享 · 可插拔办公插件</em>
+  <strong>面向 AI 编程 Agent 与研发团队的 2026 四层认知长期记忆引擎</strong><br/>
+  <em>常驻工作记忆块 · 情景遗忘与强化 · 双时间线语义图谱 · AST 源码漂移门禁 · 双传输层 MCP</em>
 </p>
 
 <p align="center">
   <a href="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml"><img src="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white" alt="Node.js >= 24" />
+  <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white" alt="Node.js >= 22.13" />
   <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Linux%20%7C%20Windows-0ea5e9" alt="macOS | Linux | Windows" />
-  <img src="https://img.shields.io/badge/MCP-Compatible-2563eb" alt="MCP Compatible" />
+  <img src="https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-2563eb" alt="MCP 双传输层" />
   <img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" />
   <img src="https://img.shields.io/badge/Dependencies-0%20Runtime-10b981" alt="Zero Runtime Dependencies" />
 </p>
@@ -20,25 +20,31 @@
 
 ---
 
-**Agent Memory** 把研发过程中查证过的**业务规则、架构取舍、排障经验与可复用流程**沉淀为**经人工审核、带有效期的不可变记忆快照**。
+**Agent Memory v4.0** 是一套彻底本地优先、基于单文件 **SQLite WAL** 构建的**四层认知 Agent 长期记忆引擎**（零 Docker、零外置数据库、零运行时依赖），不再只是静态知识库：
+1. **Tier 1 · 常驻工作记忆块（Working Core Blocks）**：借鉴 Letta/MemGPT，支持 Agent 自主编辑 `user_preferences` / `active_task` / `project_context` / `hot_constraints`，每次会话通过 `UserPromptSubmit` Hook 与 `memory://core` **0ms 热加载**。
+2. **Tier 2 · 情景试错记忆流（Episodic Memory）**：记录跨会话的真实排障轨迹（`目标 → 尝试 → 失败弯路 → 最终解法`），内置**艾宾浩斯遗忘与间隔重复强化曲线**——高频命中自动延长半衰期，冷门噪声自动衰减归档。
+3. **Tier 3 · 双时间线语义三元组与知识图谱（Semantic Graph）**：维护 `(主体, 关系, 客体)` 实时事实，新认知到来时自动闭合旧事实（如 `Redis → Valkey`）并保留完整时间旅行历史，配合 SQLite 递归 CTE 毫秒级多跳关联。
+4. **Tier 4 · 源码锚定程序铁律与 AST 漂移门禁（Procedural Rules）**：睡眠整合引擎将反复出现的排障教训**自动晋升**为绑定真实代码的不可变规则，内置词法状态机 AST、归一化内容哈希、Git 重命名追踪与 **GitHub Actions PR 漂移门禁**。
 
-它不再局限于单一平台的 Skill 形态，而是采用**“一核多形态”**架构——一套纯本地核心引擎，同时提供 4 种接入方式：
-- **标准 MCP Server（`agent-memory-mcp`，主力推荐）**：原生兼容 **Claude Code、OpenAI Codex、Google Antigravity、Cursor、Windsurf、Cline、Claude Desktop、VS Code Copilot** 及所有 MCP 客户端。AI 通过标准 JSON Schema 直接调用工具，不再手拼 Bash 命令。
-- **本地 Web 工作台（`agent-memory ui`）**：预构建的 **React 19 + shadcn/ui** 本地控制台（零运行时依赖、仅监听 `127.0.0.1`、带 Host/CSRF/CSP 防护）。负责人可可视化执行**采纳 / 修订 / 暂缓 / 拒绝 / 撤回**、跨项目自然问句召回与命中高亮、在线管理项目与 Git PR 同步、配置并演练 7 大办公插件。
-- **独立 CLI（`agent-memory`）**：开发和运维可直接在终端执行 `init` / `recall` / `capture` / `dream` / `review` / `doctor` / `plugins`。
-- **可选伴生 Skill（`SKILL.md`）**：仍完整保留，支持按需作为 Skill 配合使用。
+一套纯本地核心同时输出全部接入形态：
+- **双传输层 MCP Server（`agent-memory-mcp`）**：提供 **22 个结构化工具 + 4 个资源**，同时支持本地 `stdio` 与 **2025-06-18 Streamable HTTP**（`agent-memory mcp --http --port 3457`），原生兼容 **Claude Code、OpenAI Codex、Google Antigravity、Cursor、Windsurf、Cline、Claude Desktop、VS Code Copilot**。
+- **本地 Web 工作台（`agent-memory ui`）**：预构建的 **React 19 + shadcn/ui** 本地控制台（`127.0.0.1` 仅本机回环 + Host/CSRF/CSP 防护），内置**认知大脑可视化编辑**、红绿 Diff 批量审核、漂移一键修正行号与续期、Git PR 同步及 7 大可选办公插件。
+- **独立 CLI 与 PR 门禁**：提供 `core` / `episode` / `fact` / `consolidate` / `drift --fix` / `graph` / `pr-guard` / `bootstrap` 及 `.github/actions/drift-guard` 复合 Action。
+- **可选伴生 Skill（`SKILL.md`）**：仍完整保留，支持按需搭配使用。
 
 ---
 
-## 整体架构（一核多形态）
+## 整体架构（2026 四层认知记忆 · 单文件 SQLite WAL）
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-zh-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-zh-light.svg" />
-    <img alt="Agent Memory 整体架构（一核多形态）" src="docs/assets/architecture-zh-light.svg" width="100%" />
+    <img alt="Agent Memory v4.0 整体架构（四层认知记忆引擎）" src="docs/assets/architecture-zh-light.svg" width="100%" />
   </picture>
 </p>
+
+> 想深入了解全部 16 项底层技术原理（SQLite WAL、双时间线、递归 CTE 图谱、艾宾浩斯曲线、RRF 融合、词法 AST、Streamable HTTP MCP）？直接在浏览器离线打开 [`docs/architecture-guide.html`](docs/architecture-guide.html) 即可体验全部交互式原理模拟器。
 
 ---
 
@@ -46,7 +52,17 @@
 
 预构建的 **React 19 + shadcn/ui** 本地治理控制台（零运行时依赖、仅监听 `127.0.0.1:3456`、支持中英文与深浅主题自动适配）：
 
-**1. 生效记忆、跨项目召回与源码证据漂移检测**（自动标出 `Evidence Verified` 与 `Line Shifted → L30` 行号建议）
+**1. 认知大脑视图（常驻工作记忆块 · 情景艾宾浩斯激活流 · 双时间线三元组自动覆写）**
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-cognitive-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/workbench-cognitive-light.png" />
+    <img alt="Agent Memory 本地工作台 — 四层认知大脑视图" src="docs/assets/workbench-cognitive-light.png" width="100%" />
+  </picture>
+</p>
+
+**2. 生效程序记忆、跨项目召回与源码证据漂移检测**（自动标出 `Evidence Verified` 与 `Line Shifted → L30` 一键修正行号）
 
 <p align="center">
   <picture>
@@ -56,7 +72,7 @@
   </picture>
 </p>
 
-**2. 人工审核闸门与不可变快照红绿 Diff**（一键采纳发布 / 修订 / 暂缓 / 拒绝）
+**3. 人工审核闸门与不可变快照红绿 Diff**（支持多选批量采纳 / 修订 / 暂缓 / 拒绝）
 
 <p align="center">
   <picture>
@@ -70,7 +86,7 @@
 
 ## 零克隆 `npx` 一键使用
 
-主包**零第三方运行时依赖（含预构建 React + shadcn/ui 工作台仅 ~299 KB）**，无需 `git clone`，直接通过 GitHub 运行 `npx`：
+主包**零第三方运行时依赖（含严格 TypeScript 编译的 v4.0 认知内核与预构建 React + shadcn/ui 工作台仅 ~368 KB，支持 Node.js >= 22.13 / 24 / 25+）**，无需 `git clone`，直接通过 GitHub 运行 `npx`：
 
 ```bash
 # 1. 一键为 Claude Code、Codex 与 Antigravity 注册 MCP（自动避免绑定临时缓存路径）

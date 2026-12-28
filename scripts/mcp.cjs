@@ -15,7 +15,19 @@ const { doctor } = require('./doctor.cjs')
 const { checkDrift } = require('./drift.cjs')
 const { bootstrapFromDocs } = require('./bootstrap.cjs')
 const { listPlugins } = require('../plugins/index.cjs')
-const { v4, runAstDrift, reanchorMemory, renewMemory, queryGraph } = require('./v4-bridge.cjs')
+const {
+  v4,
+  runAstDrift,
+  reanchorMemory,
+  renewMemory,
+  queryGraph,
+  readCoreMemory,
+  updateCoreMemory,
+  logEpisodeMemory,
+  searchEpisodeMemory,
+  assertSemanticFact,
+  consolidateCognitiveMemory,
+} = require('./v4-bridge.cjs')
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const INSTRUCTIONS = [
@@ -285,6 +297,101 @@ const TOOLS = [
     },
   },
   {
+    name: 'memory_core_read',
+    description: 'Read Tier-1 self-editing Core Working Memory Blocks (`user_preferences`, `active_task`, `project_context`, `hot_constraints`) for instant 0ms hot context.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        blockKey: { type: 'string', description: 'Optional single block key to read; omit to list all blocks.' },
+        includeHistory: { type: 'boolean', description: 'Include version audit history when reading a single block.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_core_update',
+    description: 'Letta/MemGPT-style self-editing update to a Core Working Memory Block (`replace`, `append`, or `clear`) with char budget enforcement and secret filtering.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        blockKey: { type: 'string', description: 'Block key, e.g. user_preferences, active_task, project_context, hot_constraints.' },
+        operation: { type: 'string', enum: ['replace', 'append', 'clear'], default: 'replace' },
+        content: { type: 'string', description: 'New content to write or append (secrets rejected).' },
+        label: { type: 'string', description: 'Optional human-readable label for a custom block.' },
+        charLimit: { type: 'integer', minimum: 200, maximum: 4000 },
+      },
+      required: ['blockKey', 'operation'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_episode_log',
+    description: 'Record a Tier-2 Episodic Memory capturing cross-session debugging/engineering experience (`goal`, `attempts`, `failures`, `resolution`, `files`, `symbols`). Auto-extracts semantic facts.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Shared project name (defaults to first configured project).' },
+        sessionId: { type: 'string' },
+        goal: { type: 'string', description: 'What task or bug was being worked on.' },
+        attempts: { type: 'array', items: { type: 'string' }, description: 'Approaches tried.' },
+        failures: { type: 'array', items: { type: 'string' }, description: 'Failed attempts and why they failed (prevents repeating mistakes).' },
+        resolution: { type: 'string', description: 'Final working solution or takeaway.' },
+        files: { type: 'array', items: { type: 'string' }, description: 'Touched file:line references.' },
+        symbols: { type: 'array', items: { type: 'string' }, description: 'Key code symbols involved.' },
+        outcome: { type: 'string', enum: ['solved', 'failed', 'workaround', 'abandoned'] },
+        importance: { type: 'number', minimum: 0.1, maximum: 1.0 },
+      },
+      required: ['goal', 'resolution'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_episode_search',
+    description: 'Search Tier-2 Episodic Memories weighted by Ebbinghaus activation strength (spaced-repetition reinforcement automatically strengthens recalled episodes).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Keywords, error message, symbol, or problem description.' },
+        project: { type: 'string', description: 'Optional project filter or "all".' },
+        limit: { type: 'integer', minimum: 1, maximum: 20 },
+        reinforce: { type: 'boolean', description: 'Strengthen recall_count & stability_days on hit (default true).' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_fact_assert',
+    description: 'Assert a Tier-3 Bi-Temporal Semantic Fact Triple (`subject`, `predicate`, `object`). Automatically supersedes contradictory active facts for the same (subject, predicate) while preserving history.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        subject: { type: 'string', description: 'Entity name (e.g. payment-service, WorkerPool).' },
+        predicate: { type: 'string', description: 'Relation verb (e.g. uses_cache, forbids, depends_on).' },
+        object: { type: 'string', description: 'Target value or entity (e.g. Valkey, CALLER_RUNS).' },
+        confidence: { type: 'number', minimum: 0.1, maximum: 1.0 },
+        evidence: { type: 'string', description: 'Optional repo-relative file:line.' },
+      },
+      required: ['subject', 'predicate', 'object'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_consolidate',
+    description: 'Run the 4-tier Cognitive Sleep Consolidation cycle: extract semantic triples, supersede contradictions, decay/archive cold episodes, and promote recurring episodic lessons to Procedural rules.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Optional project filter.' },
+        decayThreshold: { type: 'number', minimum: 0.05, maximum: 0.9 },
+        minRecurrence: { type: 'integer', minimum: 1, maximum: 10 },
+        stagePromotions: { type: 'boolean', description: 'Automatically stage qualified promoted rules into pending review (default false).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'memory_init',
     description: 'Initialize a new local agent-memory workspace (only run after explicit user confirmation of scope, projects, and retrieval mode).',
     inputSchema: {
@@ -319,6 +426,12 @@ const RESOURCES = [
     uri: 'memory://graph',
     name: 'Bi-Temporal Knowledge Graph Overview',
     description: 'SQLite WAL graph telemetry, AST symbol bindings, and cross-memory relation counts.',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'memory://core',
+    name: 'Core Working Memory Blocks',
+    description: 'Tier-1 always-hot self-editing working memory blocks (user preferences, active task, project persona, hot constraints).',
     mimeType: 'application/json',
   },
 ]
@@ -464,6 +577,41 @@ async function callTool(name, args = {}) {
       autoApprove: args.autoApprove === true,
     })
   }
+  if (name === 'memory_core_read') {
+    return readCoreMemory(ctx, { blockKey: args.blockKey || null, includeHistory: args.includeHistory === true })
+  }
+  if (name === 'memory_core_update') {
+    return updateCoreMemory(ctx, {
+      blockKey: args.blockKey,
+      operation: args.operation || 'replace',
+      content: args.content ?? '',
+      label: args.label,
+      charLimit: args.charLimit,
+      updatedBy: 'mcp-agent',
+    })
+  }
+  if (name === 'memory_episode_log') {
+    return logEpisodeMemory(ctx, args)
+  }
+  if (name === 'memory_episode_search') {
+    return searchEpisodeMemory(ctx, {
+      query: args.query,
+      project: args.project || null,
+      limit: args.limit ?? 5,
+      reinforce: args.reinforce !== false,
+    })
+  }
+  if (name === 'memory_fact_assert') {
+    return assertSemanticFact(ctx, args)
+  }
+  if (name === 'memory_consolidate') {
+    return consolidateCognitiveMemory(ctx, {
+      project: args.project || null,
+      decayThreshold: args.decayThreshold ?? 0.22,
+      minRecurrence: args.minRecurrence ?? 2,
+      stagePromotions: args.stagePromotions === true,
+    })
+  }
   if (name === 'memory_bootstrap') {
     return bootstrapFromDocs(ctx, {
       project: args.project || null,
@@ -488,6 +636,10 @@ async function readResource(uri) {
   if (uri === 'memory://graph') {
     const ctx = loadCtx()
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(queryGraph(ctx), null, 2) }] }
+  }
+  if (uri === 'memory://core') {
+    const ctx = loadCtx()
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(readCoreMemory(ctx), null, 2) }] }
   }
   throw new Invalid('未知资源 URI')
 }

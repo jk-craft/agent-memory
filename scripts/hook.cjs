@@ -6,6 +6,7 @@ const { check, digest, Invalid } = require('./storage.cjs')
 const { atomicWrite } = require('./fs-safe.cjs')
 const { NotInitialized, configuration, context } = require('./setup.cjs')
 const { execute } = require('./memory.cjs')
+const { openSyncedV4Engine } = require('./v4-bridge.cjs')
 
 const MAX_STDIN = 64 * 1024
 const MAX_QUERY_LEN = 120
@@ -129,8 +130,50 @@ async function runPromptHook({ rawInput = '', project = null, limit = 3, format 
   )
   const hits = candidates.slice(0, limit)
 
-  if (!hits.length) return null
-  const text = formatLeads(hits)
+  // Tier 1-3 Cognitive Hot-Injection (Core Working Memory Blocks + Active Matching Episodes + Semantic Triples)
+  let coreBlocks = []
+  let episodeHits = []
+  let tripleHits = []
+  try {
+    const eng = openSyncedV4Engine(ctx)
+    try {
+      coreBlocks = eng.listCoreBlocks().filter(b => b.content && b.content.trim().length > 0)
+      episodeHits = eng.searchEpisodes(query, { project: project || null, limit: 2, reinforce: true })
+      tripleHits = eng.searchTriples(query, { project: project || null, limit: 4 })
+    } finally {
+      eng.close()
+    }
+  } catch {
+    // Non-fatal: fall back cleanly to procedural leads
+  }
+
+  if (!hits.length && !coreBlocks.length && !episodeHits.length && !tripleHits.length) return null
+
+  const sections = []
+  if (coreBlocks.length) {
+    sections.push('[agent-memory core working memory — always-on preferences & constraints]')
+    for (const b of coreBlocks) {
+      sections.push(`- <${b.blockKey}>: ${b.content.replace(/\s+/g, ' ').trim()}`)
+    }
+  }
+  if (tripleHits.length) {
+    sections.push('[agent-memory semantic facts — current active state]')
+    for (const t of tripleHits) {
+      sections.push(`- ${t.subject} —(${t.predicate})→ ${t.object}${t.evidence ? ` [${t.evidence}]` : ''}`)
+    }
+  }
+  if (episodeHits.length) {
+    sections.push('[agent-memory past episodes — avoid repeating failed attempts]')
+    for (const item of episodeHits) {
+      const ep = item.episode
+      const failNote = ep.failures.length ? ` | Avoid: ${ep.failures.join('; ')}` : ''
+      sections.push(`- [${ep.episodeId} | ${ep.outcome}] Goal: ${ep.goal} | Fix: ${ep.resolution}${failNote}`)
+    }
+  }
+  if (hits.length) {
+    sections.push(formatLeads(hits))
+  }
+  const text = sections.join('\n')
   if (format === 'text') return text
   return JSON.stringify({
     hookSpecificOutput: {

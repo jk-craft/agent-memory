@@ -289,6 +289,165 @@ async function captureWithTieredAutonomy(ctx, entry, { policy = {} } = {}) {
   }
 }
 
+// ============================================================================
+// 2026 Four-Tier Cognitive Memory Bridge (Route A)
+// ============================================================================
+
+function readCoreMemory(ctx, { blockKey = null, includeHistory = false } = {}) {
+  const engine = openSyncedV4Engine(ctx)
+  try {
+    const blocks = engine.ensureDefaultCoreBlocks()
+    if (blockKey) {
+      const block = engine.getCoreBlock(blockKey)
+      return {
+        block,
+        ...(includeHistory && block ? { history: engine.getCoreBlockHistory(blockKey) } : {}),
+      }
+    }
+    return { blocks }
+  } finally {
+    engine.close()
+  }
+}
+
+function updateCoreMemory(ctx, { blockKey, operation = 'replace', content = '', label, charLimit, updatedBy = 'agent' }) {
+  const engine = openSyncedV4Engine(ctx)
+  try {
+    engine.ensureDefaultCoreBlocks()
+    try {
+      return engine.updateCoreBlock({ blockKey, operation, content, label, charLimit, updatedBy })
+    } catch (err) {
+      throw new Invalid(err.message)
+    }
+  } finally {
+    engine.close()
+  }
+}
+
+function logEpisodeMemory(ctx, input) {
+  check(input && typeof input === 'object', 'episode 参数须为对象')
+  const project = input.project || ctx.projects[0]
+  check(ctx.projects.includes(project), '项目不在共享清单')
+  const engine = openSyncedV4Engine(ctx)
+  try {
+    engine.ensureDefaultCoreBlocks()
+    try {
+      const episode = engine.logEpisode({ ...input, project })
+      const extracted = v4.extractTriplesFromEpisode(episode)
+      const tripleResults = extracted.map(t => engine.assertTriple(t))
+      return { episode, extractedTriples: tripleResults }
+    } catch (err) {
+      throw new Invalid(err.message)
+    }
+  } finally {
+    engine.close()
+  }
+}
+
+function searchEpisodeMemory(ctx, { query, project = null, limit = 5, reinforce = true } = {}) {
+  if (project && project !== 'all') check(ctx.projects.includes(project), '项目不在共享清单')
+  const engine = openSyncedV4Engine(ctx)
+  try {
+    const hits = engine.searchEpisodes(String(query || ''), { project, limit, reinforce })
+    return { status: hits.length ? 'HIT' : 'MISS', total: hits.length, hits }
+  } finally {
+    engine.close()
+  }
+}
+
+function assertSemanticFact(ctx, input) {
+  check(input && typeof input === 'object', 'fact 参数须为对象')
+  const project = input.project || ctx.projects[0]
+  check(ctx.projects.includes(project), '项目不在共享清单')
+  const engine = openSyncedV4Engine(ctx)
+  try {
+    try {
+      return engine.assertTriple({ ...input, project })
+    } catch (err) {
+      throw new Invalid(err.message)
+    }
+  } finally {
+    engine.close()
+  }
+}
+
+async function consolidateCognitiveMemory(ctx, {
+  project = null,
+  decayThreshold = 0.22,
+  minRecurrence = 2,
+  stagePromotions = false,
+  nowIso = undefined,
+} = {}) {
+  if (project && project !== 'all') check(ctx.projects.includes(project), '项目不在共享清单')
+  const engine = openSyncedV4Engine(ctx)
+  try {
+    const report = await v4.runCognitiveConsolidation(engine, {
+      project,
+      nowIso,
+      decayThreshold,
+      minRecurrenceForPromotion: minRecurrence,
+      repoRoot: ctx.workDir,
+    })
+    const stagedPromotions = []
+    if (stagePromotions && report.promotionCandidates.length > 0) {
+      for (const cand of report.promotionCandidates) {
+        try {
+          capture(ctx, {
+            project: cand.project,
+            topic: cand.topic,
+            kind: cand.kind,
+            condition: cand.condition,
+            finding: cand.finding,
+            exception: cand.exception,
+            evidence: cand.evidence,
+          })
+          const memId = `${cand.project}/${cand.topic}`
+          for (const epId of cand.sourceEpisodeIds) {
+            engine.markEpisodePromoted(epId, memId)
+          }
+          stagedPromotions.push({ memoryId: memId, sourceEpisodeIds: cand.sourceEpisodeIds })
+        } catch {
+          // Skip candidates that fail strict privacy/schema checks
+        }
+      }
+      if (stagedPromotions.length > 0) {
+        dream(ctx, '--include-today')
+      }
+    }
+    return { ...report, stagedPromotions }
+  } finally {
+    engine.close()
+  }
+}
+
+function getCognitiveOverview(ctx, { project = null, includeArchived = true, includeSuperseded = true } = {}) {
+  const engine = openSyncedV4Engine(ctx)
+  try {
+    const coreBlocks = engine.ensureDefaultCoreBlocks()
+    const episodes = engine.listEpisodes({ project, includeArchived, limit: 60 })
+    const triples = engine.listTriples({ project, includeSuperseded, limit: 80 })
+    const telemetry = engine.stats()
+    return { telemetry, coreBlocks, episodes, triples }
+  } finally {
+    engine.close()
+  }
+}
+
+async function runCognitiveRecall(ctx, { query, project = null, limit = 5, reinforceEpisodes = true } = {}) {
+  const engine = openSyncedV4Engine(ctx)
+  try {
+    engine.ensureDefaultCoreBlocks()
+    return await v4.cognitiveRecall(engine, String(query || ''), {
+      project,
+      today: ctx.today,
+      limit,
+      reinforceEpisodes,
+    })
+  } finally {
+    engine.close()
+  }
+}
+
 module.exports = {
   v4,
   v4DbPath,
@@ -298,4 +457,12 @@ module.exports = {
   renewMemory,
   queryGraph,
   captureWithTieredAutonomy,
+  readCoreMemory,
+  updateCoreMemory,
+  logEpisodeMemory,
+  searchEpisodeMemory,
+  assertSemanticFact,
+  consolidateCognitiveMemory,
+  getCognitiveOverview,
+  runCognitiveRecall,
 }

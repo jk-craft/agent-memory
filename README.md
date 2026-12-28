@@ -1,15 +1,15 @@
 # Agent Memory
 
 <p align="center">
-  <strong>Governed Long-Term Project Memory for Coding Agents &amp; Engineering Teams</strong><br/>
-  <em>MCP Server · Auto-Recall Hooks · Local Web Workbench · Git PR Sync · Pluggable IM Connectors</em>
+  <strong>Four-Tier Cognitive Long-Term Memory for Coding Agents &amp; Engineering Teams</strong><br/>
+  <em>Working Core Blocks · Episodic Ebbinghaus Memory · Bi-Temporal Graph · AST Drift Guard · Dual-Transport MCP</em>
 </p>
 
 <p align="center">
   <a href="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml"><img src="https://github.com/jk-craft/agent-memory/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white" alt="Node.js >= 24" />
+  <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white" alt="Node.js >= 22.13" />
   <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Linux%20%7C%20Windows-0ea5e9" alt="macOS | Linux | Windows" />
-  <img src="https://img.shields.io/badge/MCP-Compatible-2563eb" alt="MCP Compatible" />
+  <img src="https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-2563eb" alt="MCP Dual Transport" />
   <img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" />
   <img src="https://img.shields.io/badge/Dependencies-0%20Runtime-10b981" alt="Zero Runtime Dependencies" />
 </p>
@@ -20,25 +20,31 @@
 
 ---
 
-**Agent Memory** turns verified engineering knowledge — business rules, architectural decisions, troubleshooting playbooks, and reusable procedures — into **human-reviewed, immutable memory snapshots**.
+**Agent Memory v4.0** is a local-first, **four-tier cognitive memory engine** built on a single embedded **SQLite WAL** database (zero Docker, zero external databases, zero runtime dependencies):
+1. **Tier 1 · Working Core Memory Blocks** — Letta/MemGPT-style self-editing hot blocks (`user_preferences`, `active_task`, `project_context`, `hot_constraints`) hot-injected in `0ms` via `UserPromptSubmit` Hooks and `memory://core`.
+2. **Tier 2 · Episodic Memory** — records cross-session trial-and-error experiences (`goal → attempts → failures → resolution`) governed by an **Ebbinghaus / ACT-R decay & spaced-repetition reinforcement curve**.
+3. **Tier 3 · Bi-Temporal Semantic Triples & Knowledge Graph** — `(Subject, Predicate, Object)` facts that automatically supersede contradictory old beliefs (`Redis → Valkey`) while preserving time-travel history and SQLite `WITH RECURSIVE` multi-hop traversal.
+4. **Tier 4 · Procedural Code-Anchored Rules & AST Drift Guard** — recurring episodic lessons automatically promote into immutable, source-anchored rules verified by a lexer state-machine AST parser, normalized content hashes, Git rename tracking, and a reusable **GitHub Actions PR Drift Guard**.
 
-Instead of locking you into a single Agent Skill format or prompt hack, **one local-first core engine** powers multiple interfaces out of the box:
-- **Standard MCP Server (`agent-memory-mcp`)** — works natively in **Claude Code, OpenAI Codex, Google Antigravity, Cursor, Windsurf, Cline, Claude Desktop, VS Code Copilot**, and any MCP client with structured JSON-Schema tools (no brittle shell command construction).
-- **Local Web Workbench (`agent-memory ui`)** — prebuilt **React 19 + shadcn/ui** browser console served with **zero runtime dependencies** (`127.0.0.1` loopback-only, CSRF/Host/CSP protected) for humans to review proposals (`Accept` / `Revise` / `Defer` / `Reject` / `Withdraw`), run live cross-project recall with term highlighting, manage projects & Git PR sync, and configure/preview optional IM plugins.
-- **Standalone CLI (`agent-memory`)** — ergonomic terminal commands (`init`, `recall`, `capture`, `dream`, `review`, `doctor`, `plugins`) for developers, CI pipelines, and scripts.
+One local core powers every interface out of the box:
+- **Dual-Transport MCP Server (`agent-memory-mcp`)** — **22 tools & 4 resources** over both local `stdio` and **2025-06-18 Streamable HTTP** (`agent-memory mcp --http --port 3457`) for **Claude Code, OpenAI Codex, Google Antigravity, Cursor, Windsurf, Cline, Claude Desktop, and VS Code Copilot**.
+- **Local Web Workbench (`agent-memory ui`)** — prebuilt **React 19 + shadcn/ui** console (`127.0.0.1` loopback-only, CSRF/Host/CSP protected) featuring the **Cognitive Brain** editor, Human Review Diff Gate with batch actions, 1-click Drift Re-anchor & Expiry Renewal, Git PR sync, and 7 optional IM connectors.
+- **Standalone CLI (`agent-memory`) & GitHub Actions PR Guard** — ergonomic terminal commands (`core`, `episode`, `fact`, `consolidate`, `drift --fix`, `graph`, `pr-guard`, `bootstrap`, `ui`) plus `.github/actions/drift-guard`.
 - **Optional Companion Skill (`SKILL.md`)** — still included for users who also want Skill-based workflows.
 
 ---
 
-## Architecture (One Core, Multi-Interface)
+## Architecture (Four-Tier Cognitive Memory · Embedded SQLite WAL)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-en-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-en-light.svg" />
-    <img alt="Agent Memory Architecture — One Core, Multi-Interface" src="docs/assets/architecture-en-light.svg" width="100%" />
+    <img alt="Agent Memory v4.0 — Four-Tier Cognitive Memory Architecture" src="docs/assets/architecture-en-light.svg" width="100%" />
   </picture>
 </p>
+
+> Want a deep dive into every underlying technology (SQLite WAL, Bi-Temporal Ledger, Recursive CTE Graph, Ebbinghaus Decay, RRF Hybrid Search, Lexer AST, Streamable HTTP MCP)? Open [`docs/architecture-guide.html`](docs/architecture-guide.html) locally in any browser for interactive diagrams and live simulators.
 
 ---
 
@@ -46,7 +52,17 @@ Instead of locking you into a single Agent Skill format or prompt hack, **one lo
 
 Prebuilt **React 19 + shadcn/ui** console served locally on `127.0.0.1:3456` with **zero runtime dependencies** and automatic light/dark theme switching:
 
-**Active Memories, Live Recall & Evidence Drift Detection** (`Verified` vs. `Line Shifted → L30`)
+**1. Cognitive Brain (`Core Working Memory Blocks` · `Episodic Ebbinghaus Activation` · `Bi-Temporal Semantic Triples`)**
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-cognitive-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/workbench-cognitive-light.png" />
+    <img alt="Agent Memory Workbench — 4-Tier Cognitive Brain" src="docs/assets/workbench-cognitive-light.png" width="100%" />
+  </picture>
+</p>
+
+**2. Active Procedural Memories, Live Recall & Evidence Drift Detection** (`Verified` vs. `Line Shifted → L30`)
 
 <p align="center">
   <picture>
@@ -56,7 +72,7 @@ Prebuilt **React 19 + shadcn/ui** console served locally on `127.0.0.1:3456` wit
   </picture>
 </p>
 
-**Human Review Gate & Immutable Revision Diff** (`Accept` / `Revise` / `Defer` / `Reject`)
+**3. Human Review Gate & Immutable Revision Diff** (`Accept` / `Revise` / `Defer` / `Reject` + Batch Actions)
 
 <p align="center">
   <picture>
@@ -70,7 +86,7 @@ Prebuilt **React 19 + shadcn/ui** console served locally on `127.0.0.1:3456` wit
 
 ## Zero-Clone `npx` & One-Command Setup
 
-The package has **zero runtime dependencies (~299 KB packed, including the prebuilt React + shadcn/ui Workbench)** — run it directly from GitHub via `npx` without cloning:
+The package has **zero runtime dependencies (~368 KB packed, including the strict-TypeScript v4.0 Cognitive Core and prebuilt React + shadcn/ui Workbench; supports Node.js >= 22.13 / 24 / 25+)** — run it directly from GitHub via `npx` without cloning:
 
 ```bash
 # 1. Register MCP server for Claude Code, Codex & Antigravity (auto-pins persistent npx spec, never temporary cache)

@@ -31,6 +31,29 @@ interface ParsedBlock {
   contentHash: string
 }
 
+/**
+ * Optional pluggable Tree-sitter WASM adapter (e.g., `web-tree-sitter`) for full compiler-grade ASTs.
+ * Keeps default `npx` distribution at 0 runtime dependencies while allowing seamless Tree-sitter upgrade.
+ */
+export interface TreeSitterAdapter {
+  name: string
+  parseSymbols(source: string, filePath: string, language: string): ParsedBlock[] | null
+}
+
+let activeTreeSitterAdapter: TreeSitterAdapter | null = null
+
+export function registerTreeSitterAdapter(adapter: TreeSitterAdapter): void {
+  activeTreeSitterAdapter = adapter
+}
+
+export function clearTreeSitterAdapter(): void {
+  activeTreeSitterAdapter = null
+}
+
+export function getActiveParserMode(): string {
+  return activeTreeSitterAdapter ? `tree-sitter:${activeTreeSitterAdapter.name}` : 'lexer-state-machine'
+}
+
 export function detectLanguage(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase()
   switch (ext) {
@@ -74,19 +97,57 @@ export function hashNormalizedBlock(source: string, language: string): string {
   return createHash('sha256').update(norm).digest('hex').slice(0, 16)
 }
 
+/**
+ * String- and comment-aware lexer state machine for accurate brace-delimited block boundaries.
+ * Properly ignores `{` and `}` inside single/double/template strings, escaped quotes, and comments.
+ */
 function findBraceBlockEnd(lines: string[], startIdx: number): number {
   let depth = 0
   let seenOpen = false
+  let inBlockComment = false
+  let inTemplate = false
+
   for (let i = startIdx; i < lines.length; i++) {
     const line = lines[i]!
-    for (const ch of line) {
+    let inSingle = false
+    let inDouble = false
+    for (let j = 0; j < line.length; j++) {
+      const ch = line[j]!
+      const next = line[j + 1] ?? ''
+
+      if (inBlockComment) {
+        if (ch === '*' && next === '/') { inBlockComment = false; j++ }
+        continue
+      }
+      if (inSingle) {
+        if (ch === '\\') { j++; continue }
+        if (ch === "'") inSingle = false
+        continue
+      }
+      if (inDouble) {
+        if (ch === '\\') { j++; continue }
+        if (ch === '"') inDouble = false
+        continue
+      }
+      if (inTemplate) {
+        if (ch === '\\') { j++; continue }
+        if (ch === '`') inTemplate = false
+        continue
+      }
+
+      if (ch === '/' && next === '/') break // Line comment
+      if (ch === '/' && next === '*') { inBlockComment = true; j++; continue }
+      if (ch === "'") { inSingle = true; continue }
+      if (ch === '"') { inDouble = true; continue }
+      if (ch === '`') { inTemplate = true; continue }
+
       if (ch === '{') { depth++; seenOpen = true }
       else if (ch === '}') {
         depth--
         if (seenOpen && depth <= 0) return i + 1
       }
     }
-    if (!seenOpen && /;\s*$/.test(line)) return i + 1
+    if (!seenOpen && !inBlockComment && /;\s*$/.test(line)) return i + 1
   }
   return Math.min(lines.length, startIdx + 1)
 }
@@ -110,6 +171,10 @@ function findIndentBlockEnd(lines: string[], startIdx: number): number {
  */
 export function parseStructuralSymbols(source: string, filePath: string): ParsedBlock[] {
   const language = detectLanguage(filePath)
+  if (activeTreeSitterAdapter) {
+    const tsBlocks = activeTreeSitterAdapter.parseSymbols(source, filePath, language)
+    if (tsBlocks && tsBlocks.length > 0) return tsBlocks
+  }
   const lines = source.split(/\r?\n/)
   const blocks: ParsedBlock[] = []
   const containerStack: Array<{ name: string; endLine: number }> = []

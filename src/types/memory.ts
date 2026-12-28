@@ -215,3 +215,140 @@ export interface PrDriftGuardReport {
   findings: PrDriftFinding[]
   markdown: string
 }
+
+// ============================================================================
+// 2026 Four-Tier Cognitive Agent Memory Types (Route A)
+// ============================================================================
+
+/** Tier 1: Letta/MemGPT-style self-editing Core Working Memory Block */
+export type CoreBlockKey = 'user_preferences' | 'active_task' | 'project_context' | 'hot_constraints' | string
+
+export interface CoreMemoryBlock {
+  blockKey: CoreBlockKey
+  label: string
+  content: string
+  charLimit: number
+  version: number
+  updatedAt: string
+  updatedBy: string
+}
+
+export interface CoreBlockHistoryEntry {
+  id: number
+  blockKey: string
+  version: number
+  operation: 'replace' | 'append' | 'clear' | 'init'
+  previousContent: string
+  newContent: string
+  updatedAt: string
+  updatedBy: string
+}
+
+/** Tier 2: Episodic Memory — cross-session experiences, trial-and-error & Ebbinghaus activation */
+export type EpisodeOutcome = 'solved' | 'failed' | 'workaround' | 'abandoned'
+
+export interface EpisodicMemory {
+  episodeId: string
+  project: string
+  sessionId: string | null
+  goal: string
+  attempts: string[]
+  failures: string[]
+  resolution: string
+  files: string[]
+  symbols: string[]
+  outcome: EpisodeOutcome
+  importance: number        // 0.1 .. 1.0
+  stabilityDays: number     // Spaced-repetition half-life (grows on recall)
+  recallCount: number
+  activation: number        // Computed live via Ebbinghaus / ACT-R curve
+  archived: boolean
+  promotedMemoryId: string | null
+  createdAt: string
+  lastRecalledAt: string
+}
+
+export interface LogEpisodeInput {
+  project: string
+  sessionId?: string | null
+  goal: string
+  attempts?: string[]
+  failures?: string[]
+  resolution: string
+  files?: string[]
+  symbols?: string[]
+  outcome?: EpisodeOutcome
+  importance?: number
+  createdAt?: string
+}
+
+/** Tier 3: Bi-Temporal Semantic Fact Triple (Zep/Graphiti + Mem0 style auto-supersession) */
+export interface SemanticTriple {
+  id: number
+  project: string
+  subject: string
+  predicate: string
+  object: string
+  confidence: number
+  sourceEpisodeId: string | null
+  evidence: string | null
+  validFrom: string
+  validTo: string | null
+  recordedAt: string
+  supersededBy: number | null
+}
+
+export interface AssertTripleInput {
+  project: string
+  subject: string
+  predicate: string
+  object: string
+  confidence?: number
+  sourceEpisodeId?: string | null
+  evidence?: string | null
+  validFrom?: string
+}
+
+export interface AssertTripleResult {
+  triple: SemanticTriple
+  action: 'inserted' | 'reinforced' | 'superseded'
+  supersededTriples: SemanticTriple[]
+}
+
+/** Cognitive Sleep Consolidation Report (Extract -> Resolve -> Reinforce -> Promote -> Decay) */
+export interface PromotionCandidate {
+  project: string
+  topic: string
+  kind: MemoryKind
+  condition: string
+  finding: string
+  exception: string
+  evidence: string
+  sourceEpisodeIds: string[]
+  recurrence: number
+  avgActivation: number
+}
+
+export interface CognitiveConsolidationReport {
+  runAt: string
+  project: string
+  decayedCount: number
+  archivedEpisodeIds: string[]
+  activeEpisodes: number
+  triplesExtracted: number
+  triplesSuperseded: number
+  promotionCandidates: PromotionCandidate[]
+  coreBlockCount: number
+}
+
+/** Unified 4-Tier Cognitive Recall Result */
+export interface CognitiveRecallBundle {
+  query: string
+  project: string
+  coreBlocks: CoreMemoryBlock[]
+  episodes: Array<{ episode: EpisodicMemory; score: number }>
+  semanticTriples: SemanticTriple[]
+  proceduralRules: HybridRecallHit[]
+  latencyMs: number
+}
+

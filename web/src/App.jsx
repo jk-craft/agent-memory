@@ -15,6 +15,7 @@ import { defaultExpiry } from '@/components/MemoryPrimitives'
 import { ReviseDialog } from '@/components/ReviseDialog'
 import { ReviewTab } from '@/components/tabs/ReviewTab'
 import { MemoriesTab } from '@/components/tabs/MemoriesTab'
+import { CognitiveTab } from '@/components/tabs/CognitiveTab'
 import { CaptureTab } from '@/components/tabs/CaptureTab'
 import { SyncPluginsTab } from '@/components/tabs/SyncPluginsTab'
 import { SetupTab } from '@/components/tabs/SetupTab'
@@ -26,7 +27,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [tab, setTab] = useState(() => {
     const p = new URLSearchParams(window.location.search).get('tab')
-    return ['review', 'active', 'capture', 'sync', 'setup'].includes(p) ? p : 'review'
+    return ['review', 'active', 'cognitive', 'capture', 'sync', 'setup'].includes(p) ? p : 'review'
   })
   const [reviewFilter, setReviewFilter] = useState('open')
   const [projectFilter, setProjectFilter] = useState('all')
@@ -54,6 +55,7 @@ export default function App() {
   const [driftReport, setDriftReport] = useState(null)
   const [driftRepoPath, setDriftRepoPath] = useState('')
   const [driftOnly, setDriftOnly] = useState(false)
+  const [cognitive, setCognitive] = useState(null)
   const searchInputRef = useRef(null)
 
   const [capForm, setCapForm] = useState({
@@ -376,6 +378,54 @@ export default function App() {
       r => (lang === 'zh' ? `批量 ${decision} 完成：${r.count} 条` : `Batch ${decision}: ${r.count} proposals`),
     )
     if (res) await refresh()
+  }
+
+  const loadCognitive = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/cognitive/overview', { project: null })
+      if (res) setCognitive(res)
+    } catch {}
+  }, [])
+
+  const handleSaveCoreBlock = async (blockKey, content) => {
+    const res = await runAction(
+      () => apiFetch('/api/cognitive/core', { blockKey, operation: 'replace', content }),
+      lang === 'zh' ? `工作记忆块 ${blockKey} 已保存` : `Saved Core Memory block ${blockKey}`,
+    )
+    if (res) await loadCognitive()
+  }
+
+  const handleLogEpisode = async payload => {
+    const res = await runAction(
+      () => apiFetch('/api/cognitive/episode', payload),
+      lang === 'zh' ? '情景记忆已记录' : 'Episode logged',
+    )
+    if (res) { await loadCognitive(); return true }
+    return false
+  }
+
+  const handleAssertFact = async payload => {
+    const res = await runAction(
+      () => apiFetch('/api/cognitive/fact', payload),
+      r => (lang === 'zh'
+        ? `语义事实已处理（${r.action}${r.supersededTriples?.length ? `，覆写 ${r.supersededTriples.length} 条旧事实` : ''}）`
+        : `Semantic fact ${r.action}`),
+    )
+    if (res) { await loadCognitive(); return true }
+    return false
+  }
+
+  const handleRunConsolidate = async stagePromotions => {
+    const res = await runAction(
+      () => apiFetch('/api/cognitive/consolidate', { stagePromotions }),
+      r => (lang === 'zh'
+        ? `睡眠整合完成：归档 ${r.decayedCount} 条冷情景，晋升 ${r.stagedPromotions?.length || 0} 条规则提案`
+        : `Consolidated: decayed ${r.decayedCount}, promoted ${r.stagedPromotions?.length || 0}`),
+    )
+    if (res) {
+      await loadCognitive()
+      await refresh()
+    }
   }
 
   const handleCapture = async checkOnly => {
@@ -774,6 +824,10 @@ export default function App() {
                   {t('tabs').active}
                   <Badge variant="outline" className="ml-0.5 px-1.5 py-0 text-[10px]">{state.active.length}</Badge>
                 </TabsTrigger>
+                <TabsTrigger value="cognitive">
+                  <Brain className="h-3.5 w-3.5" />
+                  {t('tabs').cognitive}
+                </TabsTrigger>
                 <TabsTrigger value="capture">
                   <Plus className="h-3.5 w-3.5" />
                   {t('tabs').capture}
@@ -837,6 +891,21 @@ export default function App() {
                   onReanchor={handleReanchor}
                   onRenew={handleRenew}
                   onWithdraw={propObj => handleReview(propObj, 'withdraw')}
+                />
+              </TabsContent>
+
+              <TabsContent value="cognitive">
+                <CognitiveTab
+                  t={t}
+                  lang={lang}
+                  busy={busy}
+                  projects={state.instance.projects}
+                  cognitive={cognitive}
+                  onLoadCognitive={loadCognitive}
+                  onSaveCoreBlock={handleSaveCoreBlock}
+                  onLogEpisode={handleLogEpisode}
+                  onAssertFact={handleAssertFact}
+                  onRunConsolidate={handleRunConsolidate}
                 />
               </TabsContent>
 

@@ -17,7 +17,19 @@ const { exportMemories, importMemories } = require('./git-sync.cjs')
 const { checkDrift } = require('./drift.cjs')
 const { buildScheduleSpec, scheduleStatus, installSchedule, uninstallSchedule, runScheduledReflection } = require('./schedule.cjs')
 const { bootstrapFromDocs } = require('./bootstrap.cjs')
-const { v4, runAstDrift, reanchorMemory, renewMemory, queryGraph } = require('./v4-bridge.cjs')
+const {
+  v4,
+  runAstDrift,
+  reanchorMemory,
+  renewMemory,
+  queryGraph,
+  readCoreMemory,
+  updateCoreMemory,
+  logEpisodeMemory,
+  searchEpisodeMemory,
+  assertSemanticFact,
+  consolidateCognitiveMemory,
+} = require('./v4-bridge.cjs')
 
 const MCP_ENTRY = path.resolve(__dirname, 'mcp.cjs')
 const UI_ENTRY = path.resolve(__dirname, 'ui.cjs')
@@ -242,6 +254,72 @@ async function runCli(args = process.argv.slice(2)) {
     })
     console.log(asJson ? JSON.stringify(report, null, 2) : report.markdown)
     if (!report.passed) process.exitCode = 1
+    return
+  }
+  if (cmd === 'core') {
+    const [sub, key, ...more] = rest
+    const ctx = context(configuration())
+    if (!sub || sub === 'list') {
+      console.log(JSON.stringify(readCoreMemory(ctx), null, 2))
+      return
+    }
+    if (sub === 'read' && key) {
+      console.log(JSON.stringify(readCoreMemory(ctx, { blockKey: key, includeHistory: more.includes('--history') }), null, 2))
+      return
+    }
+    if (['set', 'replace', 'append', 'clear'].includes(sub) && key) {
+      const op = sub === 'set' ? 'replace' : sub
+      const content = more.join(' ')
+      console.log(JSON.stringify(updateCoreMemory(ctx, { blockKey: key, operation: op, content, updatedBy: 'cli' }), null, 2))
+      return
+    }
+    throw new Invalid('core 支持 list | read <key> [--history] | set|append|clear <key> [text]')
+  }
+  if (cmd === 'episode') {
+    const [sub, ...epArgs] = rest
+    const ctx = context(configuration())
+    if (sub === 'search') {
+      const query = epArgs.join(' ').trim()
+      console.log(JSON.stringify(searchEpisodeMemory(ctx, { query }), null, 2))
+      return
+    }
+    if (sub === 'log') {
+      let project = null; let goal = ''; let resolution = ''; let outcome = 'solved'
+      const failures = []; const files = []; const symbols = []
+      for (let i = 0; i < epArgs.length; i++) {
+        if (epArgs[i] === '--project' && epArgs[i + 1]) { project = epArgs[++i]; continue }
+        if (epArgs[i] === '--goal' && epArgs[i + 1]) { goal = epArgs[++i]; continue }
+        if (epArgs[i] === '--fix' && epArgs[i + 1]) { resolution = epArgs[++i]; continue }
+        if (epArgs[i] === '--failed' && epArgs[i + 1]) { failures.push(epArgs[++i]); continue }
+        if (epArgs[i] === '--file' && epArgs[i + 1]) { files.push(epArgs[++i]); continue }
+        if (epArgs[i] === '--symbol' && epArgs[i + 1]) { symbols.push(epArgs[++i]); continue }
+        if (epArgs[i] === '--outcome' && epArgs[i + 1]) { outcome = epArgs[++i]; continue }
+        throw new Invalid('不支持的 episode log 参数: ' + epArgs[i])
+      }
+      console.log(JSON.stringify(logEpisodeMemory(ctx, { project, goal, resolution, failures, files, symbols, outcome }), null, 2))
+      return
+    }
+    throw new Invalid('episode 支持 log --goal ... --fix ... [--failed ...] [--file ...] | search <query>')
+  }
+  if (cmd === 'fact') {
+    const [subject, predicate, object, ...fArgs] = rest
+    let project = null; let evidence = null
+    for (let i = 0; i < fArgs.length; i++) {
+      if (fArgs[i] === '--project' && fArgs[i + 1]) { project = fArgs[++i]; continue }
+      if (fArgs[i] === '--evidence' && fArgs[i + 1]) { evidence = fArgs[++i]; continue }
+    }
+    const ctx = context(configuration())
+    console.log(JSON.stringify(assertSemanticFact(ctx, { project, subject, predicate, object, evidence }), null, 2))
+    return
+  }
+  if (cmd === 'consolidate') {
+    let project = null; let stagePromotions = false
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === '--project' && rest[i + 1]) { project = rest[++i]; continue }
+      if (rest[i] === '--promote') { stagePromotions = true; continue }
+    }
+    const ctx = context(configuration())
+    console.log(JSON.stringify(await consolidateCognitiveMemory(ctx, { project, stagePromotions }), null, 2))
     return
   }
   if (cmd === 'init') {

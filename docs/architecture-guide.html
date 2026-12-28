@@ -521,34 +521,81 @@
       <a class="nav-link" href="#tech-11"><span class="nav-num">11</span>MCP 双传输层（stdio + Streamable HTTP）</a>
       <a class="nav-link" href="#tech-12"><span class="nav-num">12</span>React 19 Singlefile 工作台 + PR 门禁</a>
     </div>
+
+    <div class="nav-group">
+      <div class="nav-label">路线 A · 2026 四层认知记忆</div>
+      <a class="nav-link" href="#cognitive-split"><span class="nav-num">★</span>为什么不是知识库（Memory vs RAG）</a>
+      <a class="nav-link" href="#tech-13"><span class="nav-num">13</span>Tier 1 · 自编辑常驻工作记忆块 (Core)</a>
+      <a class="nav-link" href="#tech-14"><span class="nav-num">14</span>Tier 2 · 情景试错 + 艾宾浩斯遗忘曲线</a>
+      <a class="nav-link" href="#tech-15"><span class="nav-num">15</span>Tier 3 · 双时间线三元组自动覆写</a>
+      <a class="nav-link" href="#tech-16"><span class="nav-num">16</span>睡眠整合：衰减归档 + 自动晋升规则</a>
+    </div>
   </aside>
 
   <!-- Main Content -->
   <main class="main">
     <div class="topbar">
       <div class="pills">
-        <span class="pill blue">Version 4.0.0</span>
+        <span class="pill blue">Version 4.0 · Cognitive Edition</span>
         <span class="pill green">0 Runtime Dependencies</span>
-        <span class="pill purple">12 Core Technologies</span>
+        <span class="pill purple">16 Core Technologies · 4 Cognitive Tiers</span>
       </div>
       <button id="themeToggle" class="btn" type="button">☀️ 切换浅色模式</button>
     </div>
 
     <!-- Hero -->
     <section class="hero" id="overview">
-      <h1>Agent Memory v4.0 架构与全栈技术原理解析</h1>
+      <h1>Agent Memory 2026 四层认知架构与全栈技术解析</h1>
       <p>
-        这份交互式手册完整拆解了 <strong>Agent Memory v4.0</strong>（路线 1：M1 → M2 → M3 → M4 全面现代化升级后）用到的 <strong>12 项核心技术</strong>。
-        每一项都讲清楚<strong>“它是干嘛的”</strong>、<strong>“为什么替代旧方案”</strong>、<strong>“底层计算机原理是什么”</strong>，并附带<strong>可直接上手拖动的原理模拟器</strong>和真实源码路径。
+        这份交互式手册完整拆解了 <strong>Agent Memory（路线 1 + 路线 A 认知架构升级版）</strong>用到的 <strong>16 项核心技术</strong>：
+        它既保留了<strong>零依赖 SQLite WAL + 源码防漂移</strong>的硬核工程护城河，又真正补齐了 2026 前沿 Agent Memory 的四层认知模型（<strong>Working Core Blocks · Episodic 情景试错 · Semantic 三元组自动覆写 · Procedural 源码铁律</strong>），彻底超越传统静态知识库 RAG。
       </p>
       <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-val">4 Tiers</div><div class="kpi-lbl">四层认知记忆模型</div></div>
         <div class="kpi"><div class="kpi-val">0</div><div class="kpi-lbl">运行时第三方依赖</div></div>
-        <div class="kpi"><div class="kpi-val">352 KB</div><div class="kpi-lbl">完整 npx 产物包体积</div></div>
-        <div class="kpi"><div class="kpi-val">127 / 127</div><div class="kpi-lbl">自动化测试全绿</div></div>
-        <div class="kpi"><div class="kpi-val">83 / 83</div><div class="kpi-lbl">防幻觉基准 0% 误报</div></div>
-        <div class="kpi"><div class="kpi-val">16</div><div class="kpi-lbl">标准 MCP 工具</div></div>
+        <div class="kpi"><div class="kpi-val">368 KB</div><div class="kpi-lbl">完整 npx 产物包体积</div></div>
+        <div class="kpi"><div class="kpi-val">130 / 130</div><div class="kpi-lbl">自动化测试全绿</div></div>
+        <div class="kpi"><div class="kpi-val">22</div><div class="kpi-lbl">标准 MCP 工具 (+4 资源)</div></div>
       </div>
     </section>
+
+    <h2 class="section-heading" id="cognitive-split">为什么这是真正的 Agent Memory，而不只是知识库？ <span class="tag">2026 Cognitive Taxonomy</span></h2>
+    <table class="cmp">
+      <thead>
+        <tr>
+          <th style="width:20%;">认知层级</th>
+          <th style="width:22%;">对标 2026 前沿</th>
+          <th style="width:28%;">解决什么问题（知识库做不到）</th>
+          <th style="width:30%;">本项目的真实落地方案</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Tier 1 · 工作记忆</strong><br/><span style="font-size:11.5px;color:var(--text-muted);">Working Core Memory</span></td>
+          <td>Letta / MemGPT</td>
+          <td>记住你的个人编码风格、当前任务焦点、热约束——<strong>新会话 0ms 直接热注入</strong>，不用瞎猜关键词搜索</td>
+          <td><code class="inline">core_memory_blocks</code> + <code class="inline">memory_core_update</code> 自编辑 + <code class="inline">UserPromptSubmit</code> 自动注入</td>
+        </tr>
+        <tr>
+          <td><strong>Tier 2 · 情景记忆</strong><br/><span style="font-size:11.5px;color:var(--text-muted);">Episodic Memory</span></td>
+          <td>ACT-R / 艾宾浩斯记忆</td>
+          <td>记住<strong>上次排障试过哪条死胡同失败了</strong>（代码库里只留最终代码，不会记失败尝试）</td>
+          <td><code class="inline">episodic_memories</code> + 艾宾浩斯遗忘衰减 + 间隔重复召回强化</td>
+        </tr>
+        <tr>
+          <td><strong>Tier 3 · 语义记忆</strong><br/><span style="font-size:11.5px;color:var(--text-muted);">Semantic Graph</span></td>
+          <td>Zep / Graphiti + Mem0</td>
+          <td>运行期事实演进（如 Redis → Valkey）自动闭合旧事实、保留历史，彻底杜绝新旧规则打架</td>
+          <td><code class="inline">semantic_triples</code> 双时间线自动覆写 + SQLite 递归 CTE 图谱</td>
+        </tr>
+        <tr>
+          <td><strong>Tier 4 · 程序记忆</strong><br/><span style="font-size:11.5px;color:var(--text-muted);">Procedural Rules</span></td>
+          <td>本项目独有护城河</td>
+          <td>把高频验证过的铁律锚定到<strong>真实代码 AST 符号</strong>，重构改代码时自动报警并一键回锚</td>
+          <td>词法状态机 AST + 归一化内容哈希 + 分级自治 + GitHub Actions PR 门禁</td>
+        </tr>
+      </tbody>
+    </table>
 
     <!-- Full Architecture SVG Diagram -->
     <h2 class="section-heading">v4.0 分层全景架构图 <span class="tag">Embedded-First · Local-First</span></h2>
@@ -1058,7 +1105,7 @@ SELECT node_id, MIN(hop) FROM traverse GROUP BY node_id;</pre>
         <div class="principle">
           <h4>⚙️ 背后的底层原理</h4>
           <ol>
-            <li><strong>作用域容器栈（Scope Stack）</strong>：按语言语法维护类/结构体/接口的起止行栈（花括号语言用括号深度配对，Python 用缩进层级计算），给嵌套方法生成完整路径 <code class="inline">ClassName.methodName</code>，并挑选包裹引用行的<strong>最窄作用域</strong>作为精确锚点。</li>
+            <li><strong>词法状态机 + 作用域容器栈（Lexer State Machine）</strong>：逐字符维护 <code class="inline">单引号 / 双引号 / 模板字符串 / 反斜杠转义 / 行注释 / 块注释</code> 六种词法状态，彻底跳过字符串里的假大括号（如 <code class="inline">const s = "}}}"</code>），再按花括号深度或 Python 缩进计算精确块边界，生成完整路径 <code class="inline">ClassName.methodName</code>。同时暴露 <code class="inline">registerTreeSitterAdapter()</code> 可选插拔接口，按需接入 <code class="inline">web-tree-sitter</code> WASM 真编译器语法树。</li>
             <li><strong>注释与空白无关的结构化哈希</strong>：先剥离 <code class="inline">//</code>、<code class="inline">/* */</code>、<code class="inline">#</code> 注释并折叠空白符，再做 SHA-256 取前 16 位——因此团队执行 Prettier 格式化或补写文档注释时，哈希值 <strong>100% 不变（零误报）</strong>；而一旦把 <code class="inline">"ABORT"</code> 改成 <code class="inline">"CALLER_RUNS"</code>，哈希瞬间翻转，立刻触发 <code class="inline">symbol_modified</code> 告警。</li>
             <li><strong>Git 历史追踪</strong>：原文件消失时，只读调用 <code class="inline">git log --diff-filter=R --follow --name-status</code> 与 <code class="inline">git status --porcelain</code>，自动捕捉已提交和暂存区中的 <code class="inline">git mv</code> 重命名路径。</li>
           </ol>
@@ -1186,8 +1233,145 @@ SELECT node_id, MIN(hop) FROM traverse GROUP BY node_id;</pre>
       </div>
     </article>
 
+    <!-- ==================== TECH 13 ==================== -->
+    <article class="tech-card" id="tech-13" data-keywords="core working memory letta memgpt 自编辑 热记忆块 热注入">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">13</div>
+          <div>
+            <h3 class="tech-title">Tier 1 · 自编辑常驻工作记忆块（Core Working Memory Blocks）</h3>
+            <p class="tech-sub">借鉴 Letta / MemGPT：0ms 热加载个人偏好与任务约束，支持 Agent 自主读写</p>
+          </div>
+        </div>
+        <span class="file-chip">src/storage/sqlite-engine.ts · scripts/hook.cjs</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>维护 4 块极短、永远处于“热态”的记忆块：<code class="inline">user_preferences</code>（你的编码偏好）、<code class="inline">active_task</code>（正在攻关的任务状态）、<code class="inline">project_context</code>（架构画像）、<code class="inline">hot_constraints</code>（高危红线）。Agent 通过 MCP 工具 <code class="inline">memory_core_read / memory_core_update</code> 自主维护，并在每次 <code class="inline">UserPromptSubmit</code> Hook 中直接热注入。</p>
+          </div>
+          <div class="info-box green">
+            <h4>为什么需要字符硬预算与版本审计</h4>
+            <p>如果放任 Agent 无限往热记忆里追加，很快就会重蹈 <code class="inline">CLAUDE.md</code> 上下文膨胀的覆辙。因此每个 Block 强制带 <code class="inline">char_limit</code>（默认 1200–1500 字符），超限时强制要求 Agent <strong>压缩重写（<code class="inline">replace</code>）</strong>而非盲目追加，同时所有改动均记入 <code class="inline">core_block_history</code> 可追溯、敏感密钥直接拒写。</p>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理：操作系统虚拟内存（OS Paging）类比</h4>
+          <p>Letta/MemGPT 把大模型上下文窗口类比为 CPU 的 <strong>L1 Cache / RAM</strong>，把外置数据库类比为 <strong>Disk</strong>。Core Working Memory 就是常驻 RAM 的“页表核心区”——永远无需磁盘检索（0ms 命中），而海量的历史情景与规则放在外置 SQLite 里按需换入（Page-In），既省 Token 又零“失忆感”。</p>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 14 ==================== -->
+    <article class="tech-card" id="tech-14" data-keywords="episodic 情景记忆 艾宾浩斯 ebbinghaus 遗忘曲线 间隔重复 排障试错">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">14</div>
+          <div>
+            <h3 class="tech-title">Tier 2 · 情景试错记忆 + 艾宾浩斯遗忘与间隔重复强化</h3>
+            <p class="tech-sub">记录“试过什么 → 为什么失败 → 怎么修好”，高频命中强化、冷门自动遗忘</p>
+          </div>
+        </div>
+        <span class="file-chip">src/storage/sqlite-engine.ts · computeEpisodeActivation()</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>传统代码库只保存“最终正确的代码”，不保存你花两小时踩过的坑。Episodic 层专门记录跨会话经历（<code class="inline">goal / attempts / failures / resolution / files / symbols</code>），下次遇到相似报错，Hook 直接把 <strong>“Avoid: 上次扩大连接池只延缓了 10 分钟 OOM”</strong> 推到 AI 眼前，彻底杜绝反复试错。</p>
+          </div>
+          <div class="info-box purple">
+            <h4>间隔重复强化（Spaced Repetition）</h4>
+            <p>每当一条情景被检索命中（<code class="inline">reinforce = true</code>），系统在事务内自动执行：<strong>命中次数 <code class="inline">recall_count + 1</code></strong>、<strong>刷新最近激活时间</strong>，并把遗忘半衰期 <strong><code class="inline">stability_days × 1.45</code>（上限 365 天）</strong>——越常帮上忙的记忆越牢固，只出现过一次的偶发噪音会自然沉睡归档。</p>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理：ACT-R / 艾宾浩斯激活公式</h4>
+          <pre class="code">activation = importance × exp(-ageDays / stabilityDays) × (1 + 0.35 × ln(1 + recallCount))</pre>
+          <p>其中 <code class="inline">exp(-ageDays / stabilityDays)</code> 刻画随时间流逝的指数级自然遗忘，<code class="inline">ln(1 + recallCount)</code> 是对数增益（防止某条老记忆因刷屏无限膨胀）。当激活度跌破阈值（默认 <code class="inline">0.22</code>）时，夜间睡眠整合自动将其标记为 <code class="inline">archived = 1</code>，让活跃记忆池始终保持高信噪比。</p>
+        </div>
+
+        <!-- Interactive Lab: Ebbinghaus Decay & Reinforcement Simulator -->
+        <div class="lab">
+          <div class="lab-head">
+            <div class="lab-title">🧪 交互演示：艾宾浩斯记忆激活 / 衰减曲线实时模拟器</div>
+            <span class="file-chip" id="ebbStatus">激活度 0.00</span>
+          </div>
+          <div class="slider-row">
+            <span>距上次命中天数 (age)</span>
+            <input id="ebbAge" type="range" min="0" max="120" value="10" />
+            <span id="ebbAgeVal" style="font-family:var(--font-mono);text-align:right;">10 天</span>
+          </div>
+          <div class="slider-row">
+            <span>历史命中次数 (recalls)</span>
+            <input id="ebbRecalls" type="range" min="0" max="10" value="1" />
+            <span id="ebbRecallsVal" style="font-family:var(--font-mono);text-align:right;">1 次</span>
+          </div>
+          <div class="slider-row">
+            <span>初始重要性 (importance)</span>
+            <input id="ebbImp" type="range" min="20" max="100" value="75" />
+            <span id="ebbImpVal" style="font-family:var(--font-mono);text-align:right;">0.75</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="ebbBar" style="width:65%;"></div></div>
+          <div class="sim-output" id="ebbOutput" style="margin-top:10px;font-size:12.5px;"></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 15 ==================== -->
+    <article class="tech-card" id="tech-15" data-keywords="semantic triple 语义三元组 冲突覆写 supersede zep graphiti mem0">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">15</div>
+          <div>
+            <h3 class="tech-title">Tier 3 · 双时间线语义三元组与冲突自动覆写</h3>
+            <p class="tech-sub">借鉴 Zep/Graphiti 与 Mem0：事实演变自动闭合旧边，彻底消除新旧认知冲突</p>
+          </div>
+        </div>
+        <span class="file-chip">src/storage/sqlite-engine.ts · assertTriple()</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>将零散的架构状态和偏好抽象为标准三元组 <code class="inline">(subject, predicate, object)</code>（例如 <code class="inline">payment-service —(uses_cache)→ Redis</code>）。当某天系统迁到 Valkey，写入 <code class="inline">(payment-service, uses_cache, Valkey)</code> 时，引擎无需人工去删旧记录，<strong>自动闭合旧事实的 <code class="inline">valid_to</code> 并指向新事实 ID</strong>。</p>
+          </div>
+          <div class="info-box green">
+            <h4>同时镜像进知识图谱</h4>
+            <p>每次 <code class="inline">assertTriple()</code> 都会在同一 ACID 事务内同步更新 <code class="inline">graph_nodes</code> 与 <code class="inline">graph_edges</code>，并把被覆写的旧边标上 <code class="inline">valid_to</code>——因此多跳图谱遍历只会顺着当前最新事实游走，绝不被过时依赖误导。</p>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 16 ==================== -->
+    <article class="tech-card" id="tech-16" data-keywords="consolidation 睡眠整合 晋升 promote episodic procedural 生命周期">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">16</div>
+          <div>
+            <h3 class="tech-title">认知睡眠整合引擎（Extract → Resolve → Decay → 自动晋升）</h3>
+            <p class="tech-sub">模拟人类海马体睡眠整合：情景教训重复出现，自动提炼晋升为长期程序铁律</p>
+          </div>
+        </div>
+        <span class="file-chip">src/cognitive/consolidation.ts · memory_consolidate</span>
+      </div>
+      <div class="tech-body">
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理：四步闭环让四层记忆真正“活起来”</h4>
+          <ol>
+            <li><strong>Extract（自动蒸馏）</strong>：扫描新近情景，用内置多语种模式（+ 可插拔 Ollama/LLM 钩子）自动抽取 <code class="inline">(主体, 关系, 客体)</code> 语义三元组。</li>
+            <li><strong>Resolve（自动消歧与覆写）</strong>：调用 <code class="inline">assertTriple</code> 自动处理重复强化或新旧事实覆写。</li>
+            <li><strong>Decay（遗忘清理）</strong>：按艾宾浩斯曲线计算所有活跃情景的实时激活度，将长期沉寂的低激活情景自动归档，防止检索污染。</li>
+            <li><strong>Promote（情景 → 程序铁律晋升）</strong>：按文件/符号/目标聚类未晋升的成功情景——当同类踩坑<strong>重复出现 ≥ 2 次</strong>或<strong>高频召回 ≥ 3 次</strong>且本地存在可核验的 <code class="inline">file:line</code> 源码证据时，自动合成一条标准化的 Tier-4 规则提案推入审核队列，实现<strong>从“临时排障记忆”到“团队永久源码守卫铁律”的认知跃迁</strong>！</li>
+          </ol>
+        </div>
+      </div>
+    </article>
+
     <div style="text-align:center;color:var(--text-muted);font-size:12.5px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border);">
-      Agent Memory v4.0.0 · 纯本地离线交互式架构原理手册 · 无需联网，直接浏览器打开即可随时查阅与演示
+      Agent Memory v4.0 Cognitive Edition · 2026 四层认知架构全栈原理手册 · 纯离线单文件，可直接浏览器打开查阅与演示
     </div>
   </main>
 </div>
@@ -1340,6 +1524,42 @@ SELECT node_id, MIN(hop) FROM traverse GROUP BY node_id;</pre>
   }
   astBtns.forEach(b => b.addEventListener('click', () => renderAstCase(b.dataset.ast)))
   renderAstCase('comment')
+
+  // 7. Lab 5: Ebbinghaus Decay & Spaced-Repetition Simulator
+  const ebbAge = document.getElementById('ebbAge')
+  const ebbRecalls = document.getElementById('ebbRecalls')
+  const ebbImp = document.getElementById('ebbImp')
+  function renderEbbinghaus() {
+    const age = Number(ebbAge.value)
+    const recalls = Number(ebbRecalls.value)
+    const imp = Number(ebbImp.value) / 100
+    const stability = Math.min(365, 14 * Math.pow(1.45, recalls))
+    const decay = Math.exp(-age / stability)
+    const boost = 1 + 0.35 * Math.log(1 + recalls)
+    const act = Math.min(1.5, imp * decay * boost)
+    document.getElementById('ebbAgeVal').textContent = `${age} 天`
+    document.getElementById('ebbRecallsVal').textContent = `${recalls} 次`
+    document.getElementById('ebbImpVal').textContent = imp.toFixed(2)
+    document.getElementById('ebbStatus').textContent = `activation = ${act.toFixed(3)} · half-life = ${stability.toFixed(1)}d`
+    document.getElementById('ebbBar').style.width = `${Math.min(100, act * 100).toFixed(1)}%`
+    const archived = (act < 0.22 && recalls === 0) || act < 0.143
+    const promoteReady = recalls >= 3 && act >= 0.45
+    const badge = archived
+      ? '<span class="badge-err">将触发遗忘归档 (archived=1)</span>'
+      : promoteReady
+        ? '<span class="badge-ok">高频稳定 → 满足自动晋升为程序铁律条件！</span>'
+        : '<span class="badge-warn">活跃记忆池保留中 (active)</span>'
+    document.getElementById('ebbOutput').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+        <strong>当前动态激活强度：${(act * 100).toFixed(1)}%</strong>${badge}
+      </div>
+      <div style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);">
+        importance(${imp.toFixed(2)}) × exp(-${age} / ${stability.toFixed(1)}d) × (1 + 0.35·ln(${1 + recalls})) = ${act.toFixed(4)}
+      </div>
+    `
+  }
+  ;[ebbAge, ebbRecalls, ebbImp].forEach(el => el.addEventListener('input', renderEbbinghaus))
+  renderEbbinghaus()
 </script>
 </body>
 </html>

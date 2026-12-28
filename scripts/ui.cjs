@@ -24,7 +24,18 @@ const { checkDrift } = require('./drift.cjs')
 const { bootstrapFromDocs } = require('./bootstrap.cjs')
 const { buildScheduleSpec, scheduleStatus, runScheduledReflection } = require('./schedule.cjs')
 const { listPlugins, inspectConnectors } = require('../plugins/index.cjs')
-const { runAstDrift, reanchorMemory, renewMemory, queryGraph, captureWithTieredAutonomy } = require('./v4-bridge.cjs')
+const {
+  runAstDrift,
+  reanchorMemory,
+  renewMemory,
+  queryGraph,
+  captureWithTieredAutonomy,
+  updateCoreMemory,
+  logEpisodeMemory,
+  assertSemanticFact,
+  consolidateCognitiveMemory,
+  getCognitiveOverview,
+} = require('./v4-bridge.cjs')
 
 const MAX_BODY = 64 * 1024
 const MCP_ENTRY = path.resolve(__dirname, 'mcp.cjs')
@@ -451,6 +462,44 @@ function createServer({ port = 3456 } = {}) {
         }
         invalidateCache()
         return sendJson(res, 200, { count: results.length, results })
+      }
+      if (req.method === 'POST' && pathname === '/api/cognitive/overview') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        return sendJson(res, 200, getCognitiveOverview(ctx, { project: body.project || null }))
+      }
+      if (req.method === 'POST' && pathname === '/api/cognitive/core') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        const updated = updateCoreMemory(ctx, {
+          blockKey: body.blockKey,
+          operation: body.operation || 'replace',
+          content: body.content ?? '',
+          label: body.label,
+          charLimit: body.charLimit,
+          updatedBy: 'workbench',
+        })
+        return sendJson(res, 200, updated)
+      }
+      if (req.method === 'POST' && pathname === '/api/cognitive/episode') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        return sendJson(res, 200, logEpisodeMemory(ctx, body))
+      }
+      if (req.method === 'POST' && pathname === '/api/cognitive/fact') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        return sendJson(res, 200, assertSemanticFact(ctx, body))
+      }
+      if (req.method === 'POST' && pathname === '/api/cognitive/consolidate') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        const report = await consolidateCognitiveMemory(ctx, {
+          project: body.project || null,
+          stagePromotions: body.stagePromotions === true,
+        })
+        invalidateCache()
+        return sendJson(res, 200, report)
       }
       if (req.method === 'POST' && pathname === '/api/git/status') {
         const body = await readBody(req)
