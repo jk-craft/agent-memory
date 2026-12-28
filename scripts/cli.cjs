@@ -4,7 +4,7 @@
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
-if (require.main === module && !process.versions.node.startsWith('24.')) {
+if (require.main === module && !require('./node24.cjs').isSupportedNode()) {
   require('./node24.cjs').restart()
 }
 
@@ -17,6 +17,7 @@ const { exportMemories, importMemories } = require('./git-sync.cjs')
 const { checkDrift } = require('./drift.cjs')
 const { buildScheduleSpec, scheduleStatus, installSchedule, uninstallSchedule, runScheduledReflection } = require('./schedule.cjs')
 const { bootstrapFromDocs } = require('./bootstrap.cjs')
+const { v4, runAstDrift, reanchorMemory, renewMemory, queryGraph } = require('./v4-bridge.cjs')
 
 const MCP_ENTRY = path.resolve(__dirname, 'mcp.cjs')
 const UI_ENTRY = path.resolve(__dirname, 'ui.cjs')
@@ -137,7 +138,23 @@ async function runCli(args = process.argv.slice(2)) {
     return
   }
   if (cmd === 'mcp') {
-    require('./mcp.cjs').startServer()
+    const mcpMod = require('./mcp.cjs')
+    if (rest.includes('--http')) {
+      let port = 3457
+      let host = '127.0.0.1'
+      for (let i = 0; i < rest.length; i++) {
+        if (rest[i] === '--port' && rest[i + 1]) port = Number(rest[++i])
+        if (rest[i] === '--host' && rest[i + 1]) host = rest[++i]
+      }
+      const srv = await mcpMod.startHttpServer({ host, port })
+      console.log(`Agent Memory MCP Streamable HTTP server running at ${srv.mcpUrl} (protocol 2025-06-18)`)
+      console.log(`Health check: ${srv.url}/health`)
+      const shutdown = () => srv.close().finally(() => process.exit(0))
+      process.once('SIGINT', shutdown)
+      process.once('SIGTERM', shutdown)
+      return
+    }
+    mcpMod.startServer()
     return
   }
   if (cmd === 'ui') {
@@ -159,14 +176,72 @@ async function runCli(args = process.argv.slice(2)) {
   if (cmd === 'drift') {
     let project = null
     let repoPath = null
+    let useAst = false
+    let fix = false
+    let approve = false
     for (let i = 0; i < rest.length; i++) {
       if (rest[i] === '--project' && rest[i + 1]) { project = rest[++i]; continue }
       if (rest[i] === '--repo' && rest[i + 1]) { repoPath = rest[++i]; continue }
+      if (rest[i] === '--ast') { useAst = true; continue }
+      if (rest[i] === '--fix') { fix = true; useAst = true; continue }
+      if (rest[i] === '--approve') { approve = true; continue }
       throw new Invalid('不支持的 drift 参数: ' + rest[i])
     }
     const ctx = context(configuration())
-    const result = checkDrift(ctx, { project, repoPath })
+    const result = useAst ? runAstDrift(ctx, { project, repoPath }) : checkDrift(ctx, { project, repoPath })
+    if (fix) {
+      const fixed = []
+      for (const item of result.items) {
+        if ((item.status === 'shifted' || item.status === 'renamed') && item.suggestedEvidence) {
+          fixed.push(await reanchorMemory(ctx, {
+            memoryId: item.memoryId,
+            suggestedEvidence: item.suggestedEvidence,
+            autoApprove: approve,
+          }))
+        }
+      }
+      console.log(JSON.stringify({ ...result, fixedCount: fixed.length, fixed }, null, 2))
+      return
+    }
     console.log(JSON.stringify(result, null, 2))
+    return
+  }
+  if (cmd === 'graph') {
+    let memoryId = null
+    let depth = 2
+    let asOf = null
+    let project = null
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === '--depth' && rest[i + 1]) { depth = Number(rest[++i]); continue }
+      if (rest[i] === '--as-of' && rest[i + 1]) { asOf = rest[++i]; continue }
+      if (rest[i] === '--project' && rest[i + 1]) { project = rest[++i]; continue }
+      if (!rest[i].startsWith('-') && !memoryId) { memoryId = rest[i]; continue }
+      throw new Invalid('不支持的 graph 参数: ' + rest[i])
+    }
+    const ctx = context(configuration())
+    console.log(JSON.stringify(queryGraph(ctx, { memoryId, depth, asOf, project }), null, 2))
+    return
+  }
+  if (cmd === 'pr-guard') {
+    let sharedDir = '.agent-memory-shared'
+    let baseRef = null
+    let asJson = false
+    let failOnDrift = true
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === '--shared-dir' && rest[i + 1]) { sharedDir = rest[++i]; continue }
+      if (rest[i] === '--base' && rest[i + 1]) { baseRef = rest[++i]; continue }
+      if (rest[i] === '--json') { asJson = true; continue }
+      if (rest[i] === '--no-fail') { failOnDrift = false; continue }
+      throw new Invalid('不支持的 pr-guard 参数: ' + rest[i])
+    }
+    const report = v4.runPrDriftGuard({
+      repoRoot: process.cwd(),
+      sharedDir,
+      baseRef,
+      failOnAffectedDrift: failOnDrift,
+    })
+    console.log(asJson ? JSON.stringify(report, null, 2) : report.markdown)
+    if (!report.passed) process.exitCode = 1
     return
   }
   if (cmd === 'init') {

@@ -6,14 +6,9 @@ on:
   pull_request:
 
 jobs:
-  test:
-    name: Test (${{ matrix.os }} · Node 24)
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-
+  typecheck:
+    name: TypeScript & Core Bundle Check
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -22,6 +17,31 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '24'
+          package-manager-cache: false
+
+      - name: Install devDependencies & verify strict TypeScript
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npm run build:core
+
+  test:
+    name: Test (${{ matrix.os }} · Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ['22', '24']
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
           package-manager-cache: false
 
       - name: Run full test suite
@@ -49,6 +69,7 @@ jobs:
               if (list.some(f => f.startsWith("package/benchmarks/"))) throw new Error("benchmarks/ must not be in tarball");
               if (!list.includes("package/scripts/hybrid/lock.json")) throw new Error("missing lock.json");
               if (!list.includes("package/scripts/ui-dist/index.html")) throw new Error("missing ui-dist/index.html");
+              if (!list.includes("package/scripts/v4/index.cjs")) throw new Error("missing v4/index.cjs");
               if (!list.includes("package/scripts/install.ps1")) throw new Error("missing install.ps1");
               const unpacked = path.join(tmp, "unpacked");
               const work = path.join(tmp, "work");
@@ -60,7 +81,8 @@ jobs:
               run(["--version"]);
               run(["init", "--scope", "ci", "--project", "demo"]);
               run(["doctor", "--full"]);
-              run(["drift", "--project", "demo"]);
+              run(["drift", "--ast", "--project", "demo"]);
+              run(["graph"]);
               run(["plugins"]);
             } finally {
               fs.rmSync(tmp, { recursive: true, force: true });

@@ -86,6 +86,8 @@ export function SetupTab({
               ['OpenAI Codex (~/.codex/config.toml)', state.snippets.codexToml],
               ['Antigravity (~/.gemini/config/mcp_config.json) / Cursor', state.snippets.claudeJson],
               ['Claude Code Two-Way Hooks: Recall + Auto-Capture Stop (~/.claude/settings.json)', state.snippets.claudeHookTwoWay || state.snippets.claudeHook],
+              [t('streamableHttpTitle'), `AGENT_MEMORY_MCP_TOKEN=<secret> npx -y ${npxRepo} mcp --http --port 3457\n# Endpoint: http://127.0.0.1:3457/mcp (Spec 2025-06-18)`],
+              [t('prGuardTitle'), `- uses: jk-craft/agent-memory/.github/actions/drift-guard@main\n  with:\n    shared-dir: .agent-memory-shared\n    fail-on-drift: 'true'`],
             ].map(([label, code]) => (
               <div key={label} className="min-w-0 rounded-lg border border-border bg-muted/30 p-3">
                 <div className="flex items-center justify-between gap-2">

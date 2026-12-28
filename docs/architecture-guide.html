@@ -1,0 +1,1345 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Memory v4.0 架构与全栈技术原理解析手册</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --bg-elev: #111827;
+      --bg-card: #131c2e;
+      --bg-code: #090e18;
+      --border: #233049;
+      --border-strong: #334668;
+      --text: #e2e8f0;
+      --text-strong: #f8fafc;
+      --text-muted: #94a3b8;
+      --blue: #3b82f6;
+      --blue-soft: rgba(59, 130, 246, 0.14);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.14);
+      --purple: #8b5cf6;
+      --purple-soft: rgba(139, 92, 246, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.14);
+      --cyan: #06b6d4;
+      --shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
+      --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', Inter, Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-elev: #ffffff;
+      --bg-card: #ffffff;
+      --bg-code: #0f172a;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #334155;
+      --text-strong: #0f172a;
+      --text-muted: #64748b;
+      --blue-soft: rgba(37, 99, 235, 0.08);
+      --green-soft: rgba(16, 185, 129, 0.10);
+      --purple-soft: rgba(139, 92, 246, 0.10);
+      --amber-soft: rgba(245, 158, 11, 0.12);
+      --red-soft: rgba(239, 68, 68, 0.10);
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.72;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Layout */
+    .shell {
+      display: grid;
+      grid-template-columns: 272px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--bg-elev);
+      border-right: 1px solid var(--border);
+      padding: 20px 16px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 6px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #10b981);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-weight: 800;
+      font-size: 15px;
+      flex-shrink: 0;
+    }
+    .brand-title { font-weight: 700; color: var(--text-strong); font-size: 14.5px; line-height: 1.2; }
+    .brand-sub { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
+
+    .filter-input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text-strong);
+      font-size: 12.5px;
+      outline: none;
+    }
+    .filter-input:focus { border-color: var(--blue); }
+
+    .nav-group { display: flex; flex-direction: column; gap: 2px; }
+    .nav-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      padding: 8px 8px 4px;
+    }
+    .nav-link {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: 7px;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 12.5px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-link:hover, .nav-link.active {
+      background: var(--blue-soft);
+      color: var(--text-strong);
+    }
+    .nav-num {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--blue);
+      width: 20px;
+      flex-shrink: 0;
+    }
+
+    /* Main Content */
+    .main {
+      padding: 28px 44px 96px;
+      max-width: 1080px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text);
+    }
+    .pill.blue { background: var(--blue-soft); border-color: rgba(59, 130, 246, 0.4); color: #60a5fa; }
+    .pill.green { background: var(--green-soft); border-color: rgba(16, 185, 129, 0.4); color: #34d399; }
+    .pill.purple { background: var(--purple-soft); border-color: rgba(139, 92, 246, 0.4); color: #c4b5fd; }
+    [data-theme="light"] .pill.blue { color: #1d4ed8; }
+    [data-theme="light"] .pill.green { color: #047857; }
+    [data-theme="light"] .pill.purple { color: #6d28d9; }
+
+    .btn {
+      padding: 7px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text-strong);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .btn:hover { border-color: var(--blue); background: var(--blue-soft); }
+    .btn.active { background: var(--blue); border-color: var(--blue); color: #fff; }
+
+    /* Hero */
+    .hero {
+      position: relative;
+      overflow: hidden;
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(16, 185, 129, 0.08) 55%, var(--bg-card));
+      padding: 32px 34px;
+      margin-bottom: 30px;
+      box-shadow: var(--shadow);
+    }
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: 30px;
+      line-height: 1.25;
+      color: var(--text-strong);
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0 0 22px;
+      max-width: 760px;
+      color: var(--text);
+      font-size: 15px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+    }
+    .kpi {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .kpi-val { font-size: 20px; font-weight: 800; color: var(--text-strong); font-family: var(--font-mono); }
+    .kpi-lbl { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+
+    /* Architecture Overview Box */
+    .section-heading {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--text-strong);
+      margin: 38px 0 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .section-heading .tag {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+    }
+
+    .diagram-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 28px;
+      box-shadow: var(--shadow);
+      overflow-x: auto;
+    }
+
+    /* Comparison Table */
+    table.cmp {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin: 14px 0 28px;
+    }
+    table.cmp th, table.cmp td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    table.cmp th {
+      background: var(--bg-elev);
+      color: var(--text-strong);
+      font-weight: 700;
+      font-size: 12px;
+    }
+    table.cmp tr:last-child td { border-bottom: none; }
+    .old-badge { color: var(--amber); font-weight: 600; }
+    .new-badge { color: var(--green); font-weight: 700; }
+
+    /* Tech Cards */
+    .tech-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      margin-bottom: 24px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 20px;
+    }
+    .tech-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      padding: 20px 24px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-elev);
+      flex-wrap: wrap;
+    }
+    .tech-title-wrap { display: flex; align-items: center; gap: 12px; }
+    .tech-idx {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-weight: 800;
+      font-size: 13px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      flex-shrink: 0;
+    }
+    .tech-title { margin: 0; font-size: 17.5px; font-weight: 800; color: var(--text-strong); }
+    .tech-sub { margin: 2px 0 0; font-size: 12.5px; color: var(--text-muted); }
+    .file-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--cyan);
+    }
+
+    .tech-body { padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+    .info-box {
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .info-box h4 {
+      margin: 0 0 6px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--blue);
+    }
+    .info-box.green h4 { color: var(--green); }
+    .info-box.purple h4 { color: var(--purple); }
+    .info-box.amber h4 { color: var(--amber); }
+    .info-box p, .info-box ul { margin: 0; font-size: 13.5px; color: var(--text); }
+    .info-box ul { padding-left: 18px; }
+    .info-box li { margin-bottom: 5px; }
+
+    .principle {
+      padding: 16px 18px;
+      border-radius: 12px;
+      border-left: 4px solid var(--blue);
+      background: var(--blue-soft);
+    }
+    .principle h4 { margin: 0 0 8px; font-size: 13.5px; color: var(--text-strong); }
+    .principle p, .principle ol, .principle ul { margin: 0 0 8px; font-size: 13.5px; }
+    .principle ol, .principle ul { padding-left: 20px; }
+    .principle li { margin-bottom: 5px; }
+    .principle :last-child { margin-bottom: 0; }
+
+    pre.code {
+      margin: 0;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--bg-code);
+      color: #e2e8f0;
+      font-family: var(--font-mono);
+      font-size: 12.2px;
+      line-height: 1.65;
+      overflow-x: auto;
+      border: 1px solid #1e293b;
+    }
+    code.inline {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      padding: 1.5px 5px;
+      border-radius: 5px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text-strong);
+    }
+
+    /* Interactive Playground Widgets */
+    .lab {
+      border: 1px dashed var(--border-strong);
+      border-radius: 12px;
+      padding: 16px 18px;
+      background: var(--bg);
+    }
+    .lab-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .lab-title { font-size: 13px; font-weight: 700; color: var(--green); display: flex; align-items: center; gap: 6px; }
+    .lab-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .lab-input {
+      flex: 1;
+      min-width: 220px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text-strong);
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+    .token-wrap { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tok {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: var(--blue-soft);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: var(--text-strong);
+    }
+    .tok.cjk { background: var(--purple-soft); border-color: rgba(139, 92, 246, 0.4); }
+    .slider-row {
+      display: grid;
+      grid-template-columns: 165px 1fr 56px;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+    }
+    .bar-track {
+      height: 10px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--blue), var(--green));
+      transition: width 0.2s;
+    }
+    .sim-output {
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .badge-ok { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--green-soft); color: var(--green); }
+    .badge-warn { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--amber-soft); color: var(--amber); }
+    .badge-err { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--red-soft); color: var(--red); }
+
+    .hidden-card { display: none !important; }
+
+    @media (max-width: 900px) {
+      .shell { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      .main { padding: 20px 16px 64px; }
+    }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <!-- Left Navigation -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">AM</div>
+      <div>
+        <div class="brand-title">Agent Memory v4.0</div>
+        <div class="brand-sub">架构与技术原理手册</div>
+      </div>
+    </div>
+
+    <input id="techFilter" class="filter-input" type="search" placeholder="筛选技术（如 SQLite / AST / MCP / RRF）..." />
+
+    <div class="nav-group">
+      <div class="nav-label">总览</div>
+      <a class="nav-link" href="#overview"><span class="nav-num">00</span>整体分层架构 &amp; v3→v4 演进</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">M1 · 运行时与工程底座</div>
+      <a class="nav-link" href="#tech-1"><span class="nav-num">01</span>严格 TypeScript + esbuild 零依赖编译</a>
+      <a class="nav-link" href="#tech-2"><span class="nav-num">02</span>Node 22.13+/24/25+ 能力探测与原生 SQLite</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">M2 · 嵌入式统一数据引擎</div>
+      <a class="nav-link" href="#tech-3"><span class="nav-num">03</span>SQLite WAL 预写日志并发事务引擎</a>
+      <a class="nav-link" href="#tech-4"><span class="nav-num">04</span>双时间线账本（Bi-Temporal Ledger）</a>
+      <a class="nav-link" href="#tech-5"><span class="nav-num">05</span>嵌入式知识图谱 + 递归 CTE 遍历</a>
+      <a class="nav-link" href="#tech-6"><span class="nav-num">06</span>FTS5 倒排索引 + 触发器同步 + BM25</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">M3 · 检索、代码智能与治理</div>
+      <a class="nav-link" href="#tech-7"><span class="nav-num">07</span>代码感知分词（CamelCase/CJK）</a>
+      <a class="nav-link" href="#tech-8"><span class="nav-num">08</span>Float32 向量 BLOB + RRF 三路混合检索</a>
+      <a class="nav-link" href="#tech-9"><span class="nav-num">09</span>AST 符号锚定 + 语义哈希 + Git 追踪</a>
+      <a class="nav-link" href="#tech-10"><span class="nav-num">10</span>Human-on-the-Loop 分级自治引擎</a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">M4 · 协议、前端与 CI 门禁</div>
+      <a class="nav-link" href="#tech-11"><span class="nav-num">11</span>MCP 双传输层（stdio + Streamable HTTP）</a>
+      <a class="nav-link" href="#tech-12"><span class="nav-num">12</span>React 19 Singlefile 工作台 + PR 门禁</a>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="main">
+    <div class="topbar">
+      <div class="pills">
+        <span class="pill blue">Version 4.0.0</span>
+        <span class="pill green">0 Runtime Dependencies</span>
+        <span class="pill purple">12 Core Technologies</span>
+      </div>
+      <button id="themeToggle" class="btn" type="button">☀️ 切换浅色模式</button>
+    </div>
+
+    <!-- Hero -->
+    <section class="hero" id="overview">
+      <h1>Agent Memory v4.0 架构与全栈技术原理解析</h1>
+      <p>
+        这份交互式手册完整拆解了 <strong>Agent Memory v4.0</strong>（路线 1：M1 → M2 → M3 → M4 全面现代化升级后）用到的 <strong>12 项核心技术</strong>。
+        每一项都讲清楚<strong>“它是干嘛的”</strong>、<strong>“为什么替代旧方案”</strong>、<strong>“底层计算机原理是什么”</strong>，并附带<strong>可直接上手拖动的原理模拟器</strong>和真实源码路径。
+      </p>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-val">0</div><div class="kpi-lbl">运行时第三方依赖</div></div>
+        <div class="kpi"><div class="kpi-val">352 KB</div><div class="kpi-lbl">完整 npx 产物包体积</div></div>
+        <div class="kpi"><div class="kpi-val">127 / 127</div><div class="kpi-lbl">自动化测试全绿</div></div>
+        <div class="kpi"><div class="kpi-val">83 / 83</div><div class="kpi-lbl">防幻觉基准 0% 误报</div></div>
+        <div class="kpi"><div class="kpi-val">16</div><div class="kpi-lbl">标准 MCP 工具</div></div>
+      </div>
+    </section>
+
+    <!-- Full Architecture SVG Diagram -->
+    <h2 class="section-heading">v4.0 分层全景架构图 <span class="tag">Embedded-First · Local-First</span></h2>
+    <div class="diagram-card">
+      <svg viewBox="0 0 980 430" width="100%" xmlns="http://www.w3.org/2000/svg" style="min-width:740px;display:block;">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#64748b"/>
+          </marker>
+        </defs>
+        <!-- Layer 1: Access Surfaces -->
+        <rect x="12" y="10" width="956" height="84" rx="12" fill="rgba(59,130,246,0.08)" stroke="#3b82f6" stroke-opacity="0.45"/>
+        <text x="28" y="32" font-size="12" font-weight="700" fill="#60a5fa">入口与交互层（多形态客户端）</text>
+        <rect x="28" y="42" width="212" height="40" rx="8" fill="#1e293b" stroke="#334155"/>
+        <text x="134" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">MCP stdio + Streamable HTTP</text>
+        <text x="134" y="75" text-anchor="middle" font-size="10.5" fill="#94a3b8">16 工具 · SSE · Bearer/Origin 防护</text>
+
+        <rect x="256" y="42" width="212" height="40" rx="8" fill="#1e293b" stroke="#334155"/>
+        <text x="362" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">React 19 本地工作台</text>
+        <text x="362" y="75" text-anchor="middle" font-size="10.5" fill="#94a3b8">一键回锚 · 续期 · 批量审批</text>
+
+        <rect x="484" y="42" width="212" height="40" rx="8" fill="#1e293b" stroke="#334155"/>
+        <text x="590" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">双向 Hook + CLI</text>
+        <text x="590" y="75" text-anchor="middle" font-size="10.5" fill="#94a3b8">Prompt 召回 · Stop 沉淀 · Bootstrap</text>
+
+        <rect x="712" y="42" width="240" height="40" rx="8" fill="#1e293b" stroke="#334155"/>
+        <text x="832" y="60" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">GitHub Actions PR 漂移门禁</text>
+        <text x="832" y="75" text-anchor="middle" font-size="10.5" fill="#94a3b8">重构 PR 自动评论失效记忆</text>
+
+        <!-- Arrows -->
+        <line x1="134" y1="94" x2="134" y2="122" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+        <line x1="362" y1="94" x2="362" y2="122" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+        <line x1="590" y1="94" x2="590" y2="122" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+        <line x1="832" y1="94" x2="832" y2="122" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+
+        <!-- Layer 2: Domain Intelligence -->
+        <rect x="12" y="124" width="956" height="118" rx="12" fill="rgba(139,92,246,0.08)" stroke="#8b5cf6" stroke-opacity="0.45"/>
+        <text x="28" y="146" font-size="12" font-weight="700" fill="#a78bfa">v4.0 核心智能与治理引擎（严格 TypeScript ESM → esbuild 77 KB 单文件产物）</text>
+
+        <rect x="28" y="158" width="296" height="70" rx="10" fill="#1e293b" stroke="#4c1d95"/>
+        <text x="42" y="179" font-size="12.5" font-weight="700" fill="#f8fafc">① 三段式混合检索引擎</text>
+        <text x="42" y="198" font-size="11" fill="#cbd5e1">代码分词 FTS5 + Float32 向量 + 图谱 1-Hop</text>
+        <text x="42" y="215" font-size="11" fill="#94a3b8">RRF 融合排序 + 可选 Rerank / MCP 核验</text>
+
+        <rect x="342" y="158" width="296" height="70" rx="10" fill="#1e293b" stroke="#1d4ed8"/>
+        <text x="356" y="179" font-size="12.5" font-weight="700" fill="#f8fafc">② AST 符号锚定与漂移引擎</text>
+        <text x="356" y="198" font-size="11" fill="#cbd5e1">多语言作用域解析 + 归一化块级哈希</text>
+        <text x="356" y="215" font-size="11" fill="#94a3b8">git log --follow 重命名追踪 + 一键回锚</text>
+
+        <rect x="656" y="158" width="296" height="70" rx="10" fill="#1e293b" stroke="#047857"/>
+        <text x="670" y="179" font-size="12.5" font-weight="700" fill="#f8fafc">③ 分级自治治理引擎</text>
+        <text x="670" y="198" font-size="11" fill="#cbd5e1">Tier-1 低风险自动生效 (auto-verified)</text>
+        <text x="670" y="215" font-size="11" fill="#94a3b8">Tier-2 冲突/极性/铁律强制人工红绿 Diff</text>
+
+        <line x1="176" y1="242" x2="176" y2="270" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+        <line x1="490" y1="242" x2="490" y2="270" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+        <line x1="804" y1="242" x2="804" y2="270" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+
+        <!-- Layer 3: Unified SQLite WAL Storage -->
+        <rect x="12" y="272" width="956" height="94" rx="12" fill="rgba(16,185,129,0.08)" stroke="#10b981" stroke-opacity="0.45"/>
+        <text x="28" y="294" font-size="12" font-weight="700" fill="#34d399">统一存储底座：Node >= 22.13 原生 node:sqlite（单文件 WAL 模式，ACID 并发事务）</text>
+
+        <rect x="28" y="306" width="218" height="46" rx="8" fill="#0f172a" stroke="#065f46"/>
+        <text x="137" y="325" text-anchor="middle" font-size="11.5" font-weight="700" fill="#6ee7b7">memory_revisions</text>
+        <text x="137" y="341" text-anchor="middle" font-size="10.5" fill="#94a3b8">双时间线 valid_from / valid_to</text>
+
+        <rect x="262" y="306" width="218" height="46" rx="8" fill="#0f172a" stroke="#065f46"/>
+        <text x="371" y="325" text-anchor="middle" font-size="11.5" font-weight="700" fill="#6ee7b7">graph_nodes / edges</text>
+        <text x="371" y="341" text-anchor="middle" font-size="10.5" fill="#94a3b8">递归 CTE 多跳图谱遍历</text>
+
+        <rect x="496" y="306" width="218" height="46" rx="8" fill="#0f172a" stroke="#065f46"/>
+        <text x="605" y="325" text-anchor="middle" font-size="11.5" font-weight="700" fill="#6ee7b7">memory_fts (FTS5)</text>
+        <text x="605" y="341" text-anchor="middle" font-size="10.5" fill="#94a3b8">触发器自动同步 · BM25 排序</text>
+
+        <rect x="730" y="306" width="222" height="46" rx="8" fill="#0f172a" stroke="#065f46"/>
+        <text x="841" y="325" text-anchor="middle" font-size="11.5" font-weight="700" fill="#6ee7b7">memory_vectors</text>
+        <text x="841" y="341" text-anchor="middle" font-size="10.5" fill="#94a3b8">Float32 BLOB 余弦检索</text>
+
+        <!-- Layer 4: Pluggable Ecosystem -->
+        <rect x="12" y="380" width="956" height="40" rx="10" fill="rgba(245,158,11,0.08)" stroke="#f59e0b" stroke-opacity="0.4"/>
+        <text x="490" y="405" text-anchor="middle" font-size="12" fill="#fbbf24">
+          可插拔外围层：Git PR 共享投影 (.agent-memory-shared/) · 7 大办公 Webhook 插件 · 独立解耦 plugins/feishu-bitable/ · Ollama / OpenAI Embedding
+        </text>
+      </svg>
+    </div>
+
+    <!-- v3.2 vs v4.0 Comparison -->
+    <table class="cmp">
+      <thead>
+        <tr>
+          <th style="width:18%;">架构维度</th>
+          <th style="width:36%;">旧方案（v3.2）</th>
+          <th style="width:46%;">新方案（v4.0 现代化升级）</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>代码语言 &amp; 运行时</strong></td>
+          <td><span class="old-badge">纯 .cjs 无类型 + 锁死 Node 24</span></td>
+          <td><span class="new-badge">严格 TypeScript ESM + esbuild 零依赖产物；兼容 Node 22.13 LTS / 24 / 25+</span></td>
+        </tr>
+        <tr>
+          <td><strong>持久化与并发</strong></td>
+          <td><span class="old-badge">散装 JSON + 目录锁 + 重建临时 FTS5</span></td>
+          <td><span class="new-badge">单文件 SQLite WAL ACID 事务 + 双时间线 + 触发器实时 FTS5</span></td>
+        </tr>
+        <tr>
+          <td><strong>知识组织形态</strong></td>
+          <td><span class="old-badge">孤立扁平 JSON 卡片</span></td>
+          <td><span class="new-badge">实体-符号-文件知识图谱 + SQLite 递归 CTE 多跳关联</span></td>
+        </tr>
+        <tr>
+          <td><strong>代码漂移检测</strong></td>
+          <td><span class="old-badge">行号 ±10 行正则扫关键词，只报警不修复</span></td>
+          <td><span class="new-badge">多语言 AST 作用域锚定 + 语义块哈希 + git mv 追踪 + 一键回锚</span></td>
+        </tr>
+        <tr>
+          <td><strong>混合检索</strong></td>
+          <td><span class="old-badge">强依赖 BGE-q8 + 30 条中文启发式正则</span></td>
+          <td><span class="new-badge">代码分词 FTS5 + 可插拔 Ollama/OpenAI 向量 + 图谱扩展 + RRF</span></td>
+        </tr>
+        <tr>
+          <td><strong>审批流与协议</strong></td>
+          <td><span class="old-badge">全量人工 Accept + 仅 stdio MCP</span></td>
+          <td><span class="new-badge">Human-on-the-Loop 分级自治 + MCP Streamable HTTP + PR 门禁</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- ==================== TECH 01 ==================== -->
+    <article class="tech-card" id="tech-1" data-keywords="typescript esm esbuild bundler 零依赖 编译 类型检查">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">01</div>
+          <div>
+            <h3 class="tech-title">严格 TypeScript (ESM) + esbuild 零运行时依赖编译管线</h3>
+            <p class="tech-sub">开发期 100% 静态类型安全，发布期 0 第三方依赖、毫秒级启动</p>
+          </div>
+        </div>
+        <span class="file-chip">tsconfig.json · scripts/build-v4.mjs · src/</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>用严格模式 TypeScript 编写核心领域模块（存储、图谱、AST、检索、MCP、CI），在开发与 CI 阶段用 <code class="inline">tsc --noEmit</code> 做全量类型校验；再用 Go 写的极速打包器 <code class="inline">esbuild</code> 将整个 <code class="inline">src/</code> 编译压缩成一个 <code class="inline">77 KB</code> 的单文件产物 <code class="inline">scripts/v4/index.cjs</code>。</p>
+          </div>
+          <div class="info-box green">
+            <h4>为什么这么设计（两全其美）</h4>
+            <p>如果直接把 <code class="inline">typescript</code> 放进 <code class="inline">dependencies</code>，用户跑 <code class="inline">npx</code> 要下载几十 MB；如果不写 TS，大型模块重构极易踩字段拼错。把 TS + esbuild 放进 <code class="inline">devDependencies</code>，<strong>开发者享受现代 TS 工程化，终端用户零依赖 0.08s 启动</strong>。</p>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理</h4>
+          <ol>
+            <li><strong>类型擦除（Type Erasure）</strong>：TypeScript 的接口（<code class="inline">interface</code>）、联合类型（<code class="inline">DriftStatus</code>）、泛型在编译后完全不产生任何运行时代码。<code class="inline">strict: true + noUncheckedIndexedAccess: true</code> 能在写代码瞬间捕获空指针与越界访问。</li>
+            <li><strong>esbuild 的并行 AST 管线</strong>：<code class="inline">esbuild</code> 使用 Go 语言编写，充分利用多核 CPU 做并行词法分析 → 作用域链接（Scope Linking）→ Tree-Shaking（死代码消除）→ 单文件输出，所以编译整个 v4 核心只需要不到 <strong>50 毫秒</strong>。</li>
+            <li><strong>External Node Built-ins</strong>：构建配置设 <code class="inline">packages: 'external'</code> 且只引用 <code class="inline">node:*</code> 原生标准库，确保产物绝不夹带任何第三方运行库。</li>
+          </ol>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 02 ==================== -->
+    <article class="tech-card" id="tech-2" data-keywords="node 22 24 25 sqlite capability 能力探测 运行时">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">02</div>
+          <div>
+            <h3 class="tech-title">能力驱动的 Node.js 运行时探测（22.13+ LTS / 24 / 25+）</h3>
+            <p class="tech-sub">告别写死单一版本号，实测探测内置 node:sqlite 可用性</p>
+          </div>
+        </div>
+        <span class="file-chip">src/core/runtime.ts · scripts/node24.cjs</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>CLI / MCP / Web 工作台启动前先校验当前 Node 运行环境是否满足 <code class="inline">&gt;= 22.13.0</code> 且原生内置 <code class="inline">node:sqlite</code>；若用户终端默认挂着旧版 Node 18/20，自动去 nvm / fnm / mise / Homebrew / Volta 目录寻找合格的 Node 自动接力重启。</p>
+          </div>
+          <div class="info-box amber">
+            <h4>踩坑修复</h4>
+            <p>旧版代码写死了 <code class="inline">!process.versions.node.startsWith('24.')</code>，这会同时误杀 <strong>Node 22 LTS</strong>（绝大多数企业本机版本）和未来的 <strong>Node 25/26+</strong>。改为 SemVer 比较 + 真机打开内存库 <code class="inline">SELECT sqlite_version()</code> 后彻底根治。</p>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理</h4>
+          <p>传统 Node 操作 SQLite 依赖 <code class="inline">better-sqlite3</code> 等 C++ Native Addon，安装时需要本机装 Python + Xcode/Visual Studio Build Tools 用 <code class="inline">node-gyp</code> 现场编译，跨平台失败率极高。从 <strong>Node 22.13</strong> 起，Node 二进制直接将 SQLite 3.x C 源码静态链接进了内核，通过内置模块 <code class="inline">node:sqlite</code> 暴露同步 API <code class="inline">DatabaseSync</code>，免去一切 C++ 编译地狱。</p>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 03 ==================== -->
+    <article class="tech-card" id="tech-3" data-keywords="sqlite wal 预写日志 acid 并发 事务 数据库">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">03</div>
+          <div>
+            <h3 class="tech-title">SQLite WAL（Write-Ahead Logging）单文件并发事务引擎</h3>
+            <p class="tech-sub">多进程无锁并发读 + ACID 事务原子写，取代散装 JSON 文件与目录锁</p>
+          </div>
+        </div>
+        <span class="file-chip">src/storage/sqlite-engine.ts</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>将原本分散在硬盘的 JSON 候选文件、快照文件和临时 FTS 缓存统一收敛进一个 <code class="inline">v4-engine.sqlite</code> 文件。无论 Claude Code（MCP）、终端 CLI 还是浏览器 Web 工作台同时读写，都能保证数据强一致且永不损坏。</p>
+          </div>
+          <div class="info-box green">
+            <h4>关键配置参数</h4>
+            <ul>
+              <li><code class="inline">PRAGMA journal_mode = WAL</code>：开启预写日志</li>
+              <li><code class="inline">PRAGMA synchronous = NORMAL</code>：兼顾吞吐与掉电安全</li>
+              <li><code class="inline">PRAGMA busy_timeout = 5000</code>：写冲突时自动排队等待 5 秒</li>
+              <li><code class="inline">BEGIN IMMEDIATE</code>：写事务入口立刻抢占写锁避免死锁</li>
+            </ul>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理：为什么 WAL 能让读和写互不阻塞？</h4>
+          <ol>
+            <li><strong>传统回滚日志（Rollback Journal）的痛点</strong>：写入时必须锁住整个主库文件，导致写的时候所有读请求全部卡死。</li>
+            <li><strong>WAL 的核心机制（追加写 + 共享内存索引）</strong>：
+              <ul>
+                <li>写事务<strong>不直接修改主库 <code class="inline">.sqlite</code></strong>，而是把修改后的 4KB 数据页顺序追加写到旁边的 <code class="inline">-wal</code> 日志文件尾部（顺序 I/O 速度极快）。</li>
+                <li>每个读事务开始时，只需在 <code class="inline">-shm</code>（共享内存索引）里记下当前的 <strong>End-Mark（快照水位点）</strong>——读事务只看水位点之前的页，从而实现了<strong>多版本并发控制（MVCC）</strong>：<strong>写不阻塞读，读也不阻塞写</strong>！</li>
+                <li>当 <code class="inline">-wal</code> 积累到阈值（默认 1000 页）时，SQLite 自动执行 <strong>Checkpoint</strong>，把最新页批量刷回主库文件。</li>
+              </ul>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 04 ==================== -->
+    <article class="tech-card" id="tech-4" data-keywords="bi-temporal 双时间线 时间旅行 快照 版本历史">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">04</div>
+          <div>
+            <h3 class="tech-title">双时间线账本（Bi-Temporal Ledger）与时间旅行查询</h3>
+            <p class="tech-sub">永远不物理覆盖历史记忆，完整记录“规则在哪个时间段内曾经为真”</p>
+          </div>
+        </div>
+        <span class="file-chip">src/storage/sqlite-engine.ts · memory_revisions</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>当一条规则从 <code class="inline">rev 1</code>（限流 10 次/秒）演进到 <code class="inline">rev 2</code>（限流 20 次/秒）时，系统不会 <code class="inline">UPDATE</code> 覆盖旧记录，而是将旧版本的生效区间闭合，并追加一条新的不可变快照。支持回溯任意历史时间点（<code class="inline">agent-memory graph --as-of 2026-03-15</code>）。</p>
+          </div>
+          <div class="info-box purple">
+            <h4>两条独立的时间轴</h4>
+            <ul>
+              <li><strong>有效时间（Valid Time：<code class="inline">valid_from</code> → <code class="inline">valid_to</code>）</strong>：这条业务规则在代码库里实际生效的时间段（当前生效版本 <code class="inline">valid_to IS NULL</code>）。</li>
+              <li><strong>事务时间（Transaction Time：<code class="inline">recorded_at</code>）</strong>：记忆引擎在什么时刻入库学会了这条事实（用于审计与合规追责）。</li>
+            </ul>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理：区间闭合（Interval Closing）</h4>
+          <p>在同一个 <code class="inline">BEGIN IMMEDIATE</code> 事务内插入新版本 <code class="inline">rev N</code> 时，数据库原子执行两步：</p>
+          <pre class="code">-- 1. 闭合旧版本的有效区间，并挂接后继版本指针
+UPDATE memory_revisions
+   SET valid_to = ?, superseded_by = ?
+ WHERE memory_id = ? AND revision &lt; ? AND valid_to IS NULL;
+
+-- 2. 插入新的不可变快照（valid_to = NULL 表示当前生效）
+INSERT INTO memory_revisions (..., valid_from, valid_to, recorded_at) VALUES (..., ?, NULL, ?);
+
+-- 时间旅行查询：只需一条区间包含条件即可复原任意历史时刻的知识库
+SELECT * FROM memory_revisions
+ WHERE valid_from &lt;= :asOf AND (valid_to IS NULL OR valid_to &gt; :asOf);</pre>
+        </div>
+
+        <!-- Interactive Lab: Bi-Temporal Time Travel -->
+        <div class="lab">
+          <div class="lab-head">
+            <div class="lab-title">🧪 交互演示：拖动时间轴体验双时间线「时间旅行」</div>
+            <span class="file-chip" id="btDateLabel">2026-07-01</span>
+          </div>
+          <div class="slider-row">
+            <span>查询时刻 (asOf)</span>
+            <input id="btSlider" type="range" min="1" max="12" value="7" />
+            <span id="btMonth" style="font-family:var(--font-mono);text-align:right;">2026-07</span>
+          </div>
+          <div class="sim-output" id="btOutput"></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 05 ==================== -->
+    <article class="tech-card" id="tech-5" data-keywords="knowledge graph 知识图谱 cte 递归 图数据库 多跳">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">05</div>
+          <div>
+            <h3 class="tech-title">嵌入式知识图谱 + SQLite 递归 CTE 多跳遍历</h3>
+            <p class="tech-sub">无需 Neo4j 容器，在单文件 SQLite 里以 &lt; 1ms 发现跨记忆隐性关联</p>
+          </div>
+        </div>
+        <span class="file-chip">src/storage/sqlite-engine.ts · getNeighborhood()</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>每入库一条记忆，自动抽取 4 类实体节点（<code class="inline">memory</code>、<code class="inline">file</code>、<code class="inline">symbol</code>、<code class="inline">project</code>）与有向边（<code class="inline">anchored_in</code>、<code class="inline">references_symbol</code>、<code class="inline">contradicts</code>、<code class="inline">related_to</code>）。当你查“限流策略”时，图谱会自动把锚定在同一文件或引用同一错误码的“重试退避规则”一并挖出来。</p>
+          </div>
+          <div class="info-box green">
+            <h4>为什么不用 Neo4j</h4>
+            <p>单个工程研发项目的有效记忆通常在 100 ~ 50,000 条级别。在这个量级下，SQLite 的邻接表（Adjacency List）加上 B-Tree 索引做 2~3 跳遍历仅耗时 <strong>0.2 ~ 0.8 毫秒</strong>，完全没必要为了图查询让开发者多装一个占 1GB 内存的 Java 图数据库。</p>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理：WITH RECURSIVE 广度优先遍历 + 路径防环</h4>
+          <p>SQLite 的递归公用表表达式（Recursive CTE）本质上是在数据库引擎内部跑一个<strong>队列驱动的 BFS（广度优先搜索）</strong>：</p>
+          <pre class="code">WITH RECURSIVE traverse(node_id, hop, path) AS (
+  SELECT 'mem:core/api-rate-limit', 0, '|mem:core/api-rate-limit|'    -- ① 种子节点（第 0 跳）
+  UNION ALL
+  SELECT
+    CASE WHEN e.source_id = t.node_id THEN e.target_id ELSE e.source_id END,
+    t.hop + 1,
+    t.path || next_node || '|'                                        -- ② 记录已访问路径
+  FROM traverse t
+  JOIN graph_edges e ON (e.source_id = t.node_id OR e.target_id = t.node_id)
+  WHERE t.hop &lt; 2                                                     -- ③ 限制最大跳数
+    AND instr(t.path, '|' || next_node || '|') = 0                    -- ④ 环路检测（防死循环）
+)
+SELECT node_id, MIN(hop) FROM traverse GROUP BY node_id;</pre>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 06 ==================== -->
+    <article class="tech-card" id="tech-6" data-keywords="fts5 倒排索引 bm25 trigger 触发器 全文检索">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">06</div>
+          <div>
+            <h3 class="tech-title">SQLite FTS5 倒排索引 + 触发器实时同步 + 加权 BM25</h3>
+            <p class="tech-sub">0.26 ms 本地精准全文召回，彻底消灭“重建缓存索引”的延迟与脏数据</p>
+          </div>
+        </div>
+        <span class="file-chip">src/storage/sqlite-engine.ts · memory_fts</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>在 SQLite 内部维护一张 <code class="inline">FTS5</code> 虚拟全文索引表，并通过 <code class="inline">AFTER INSERT / UPDATE / DELETE</code> 三个数据库触发器（Trigger）与主表绑定——每写入一条记忆，索引在<strong>同一事务内原子更新</strong>。</p>
+          </div>
+          <div class="info-box purple">
+            <h4>字段差异化权重（Weighted BM25）</h4>
+            <p>调用 <code class="inline">bm25(memory_fts, 0, 0, 3.0, 2.5, 1.5, 1.2, 1.8, 2.0)</code> 时，命中的列不同得分不同：<code class="inline">topic</code> 权重 <strong>3.0</strong> &gt; <code class="inline">finding</code> <strong>2.5</strong> &gt; <code class="inline">search_tokens</code> <strong>2.0</strong> &gt; <code class="inline">evidence</code> <strong>1.8</strong>，确保标题/核心结论命中排在最前。</p>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理：倒排索引 + BM25 词频饱和</h4>
+          <ul>
+            <li><strong>倒排索引（Inverted Index）</strong>：普通 SQL <code class="inline">LIKE '%ABORT%'</code> 要全表扫描 O(N)；FTS5 提前把每个词映射到出现过它的文档 ID 列表（Posting List，存在紧凑的 B-Tree 段里），查询变成 <strong>O(log V) 字典查找 + 列表求交/并</strong>，毫秒内完成。</li>
+            <li><strong>BM25 为什么比简单计数更准</strong>：BM25 同时考虑 <strong>IDF（逆文档频率）</strong>——像 <code class="inline">RATE_TOO_FAST</code> 这种稀有词权重远高于常见词——以及 <strong>TF 词频饱和</strong>（同一个词出现 10 次不会比出现 2 次得分高 5 倍，防止长文刷词霸榜）和<strong>文档长度归一化</strong>。</li>
+            <li><strong>External Content Table（<code class="inline">content='memory_revisions'</code>）</strong>：FTS5 只存索引不重复存原文，节省近 50% 磁盘占用。</li>
+          </ul>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 07 ==================== -->
+    <article class="tech-card" id="tech-7" data-keywords="tokenizer 分词器 camelcase snake_case cjk bigram 代码感知">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">07</div>
+          <div>
+            <h3 class="tech-title">代码感知多语种分词器（CamelCase / snake_case / CJK Bigram）</h3>
+            <p class="tech-sub">让口语提问（“rate limit”）天然命中代码符号（ApiRateLimiter / RATE_TOO_FAST）</p>
+          </div>
+        </div>
+        <span class="file-chip">src/retrieval/tokenizer.ts</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>SQLite 默认的 <code class="inline">unicode61</code> 分词器只按空格和标点切词——会把 <code class="inline">ApiRateLimiter</code> 当成一个不可拆分的整词，导致用户搜 <code class="inline">rate limit</code> 完全查不到！代码感知分词器在入库与查询两端自动拆解复合标识符与中文短语。</p>
+          </div>
+          <div class="info-box green">
+            <h4>零依赖处理中文（为什么不用结巴分词）</h4>
+            <p>中文分词词典动辄数 MB 且对新造业务词切分不准。对中文采用去口语停用词 + <strong>滑动窗口 2-Gram（Bigram）</strong>（如“线程池拒绝” → <code class="inline">线程</code>、<code class="inline">程池</code>、<code class="inline">池拒</code>、<code class="inline">拒绝</code>），零词典体积即可达到极高的召回率。</p>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理：三层正则切分 + 原词保留</h4>
+          <ol>
+            <li><strong>NFKC Unicode 归一化</strong>：自动统一全角/半角字符（如把全角字母数字折叠为标准 ASCII）。</li>
+            <li><strong>双级标识符拆解</strong>：先按分隔符 <code class="inline">_ - . / :</code> 切开，再对每一段用大小写边界正则 <code class="inline">([a-z0-9])([A-Z])</code> 与连续缩写边界 <code class="inline">([A-Z]+)([A-Z][a-z])</code>（如 <code class="inline">HTTPServer → HTTP + Server</code>）切出子词，同时保留原标识符全文以支持精确命中。</li>
+          </ol>
+        </div>
+
+        <!-- Interactive Lab: Live Code Tokenizer -->
+        <div class="lab">
+          <div class="lab-head">
+            <div class="lab-title">🧪 交互演示：输入代码符号或中英文问句，实时观察分词结果</div>
+          </div>
+          <div class="lab-controls">
+            <input id="tokInput" class="lab-input" type="text" value="为什么 ApiRateLimiter 遇到 gateway.retry.max 返回 RATE_TOO_FAST？" />
+            <button class="btn" type="button" onclick="setTokSample('WorkerPool CALLER_RUNS 线程池拒绝策略')">示例 1</button>
+            <button class="btn" type="button" onclick="setTokSample('HTTPServer parseEvidenceRef_v2')">示例 2</button>
+          </div>
+          <div class="token-wrap" id="tokOutput"></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 08 ==================== -->
+    <article class="tech-card" id="tech-8" data-keywords="vector 向量 float32array cosine rrf 混合检索 ollama embedding">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">08</div>
+          <div>
+            <h3 class="tech-title">Float32 向量 BLOB + 可插拔 Embedding + RRF 三路混合检索</h3>
+            <p class="tech-sub">纯标准 JS 跑余弦相似度 + 倒数排名融合，告别单一模型魔数阈值</p>
+          </div>
+        </div>
+        <span class="file-chip">src/retrieval/hybrid-engine.ts</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>将三路独立召回通道——<strong>① FTS5 精确词法</strong>、<strong>② 向量语义检索</strong>（可直接接本机 Ollama 或任意 OpenAI 兼容 API，向量懒加载存入 SQLite）、<strong>③ 知识图谱多跳扩展</strong>——通过数学上尺度无关的 <strong>RRF 算法</strong>融合排序，并在第 3 阶段预留了 Reranker / MCP Sampling 精排钩子。</p>
+          </div>
+          <div class="info-box green">
+            <h4>为什么用 Float32Array BLOB 而不是 JSON 数组</h4>
+            <p>一条 768 维向量如果存成 JSON 文本大约占 10 KB 且每次要 <code class="inline">JSON.parse</code>；存成 IEEE-754 单精度浮点二进制 <code class="inline">Float32Array</code>（每维固定 4 字节）仅占 <strong>3 KB</strong>，读出后直接零拷贝做紧密循环点积计算，万条向量耗时 &lt; 1ms。</p>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理：为什么 RRF（Reciprocal Rank Fusion）比直接把分数相加更稳？</h4>
+          <p>BM25 输出的是无界负数（如 <code class="inline">-12.4</code>），余弦相似度输出的是 <code class="inline">[-1, 1]</code>，图谱输出的是跳数（1 跳 / 2 跳）——三者量纲完全不同，直接加权相加极容易被某一路带偏（旧版因此写了 25 个魔数阈值）。</p>
+          <p><strong>RRF 公式只看各路内部的「名次（Rank）」</strong>：</p>
+          <pre class="code">RRF_Score(doc) = w_fts / (60 + rank_fts) + w_vec / (60 + rank_vec) + w_graph / (60 + rank_graph)</pre>
+          <p>平滑常数 <code class="inline">k = 60</code> 既保证排第 1 的文档有明显优势，又防止单一路误排第 1 把“三路都排第 2、第 3 的共识好结果”淹没掉。无论换什么 Embedding 模型（Ollama、OpenAI、BGE）都无需重新调参！</p>
+        </div>
+
+        <!-- Interactive Lab: RRF Score Calculator -->
+        <div class="lab">
+          <div class="lab-head">
+            <div class="lab-title">🧪 交互演示：RRF 三路混合融合打分实时计算器</div>
+            <span class="file-chip" id="rrfTotal">RRF = 0.00000</span>
+          </div>
+          <div class="slider-row">
+            <span>FTS5 词法排名 (w=1.00)</span>
+            <input id="rrfFts" type="range" min="0" max="20" value="1" />
+            <span id="rrfFtsVal" style="font-family:var(--font-mono);text-align:right;">#1</span>
+          </div>
+          <div class="slider-row">
+            <span>向量语义排名 (w=1.05)</span>
+            <input id="rrfVec" type="range" min="0" max="20" value="2" />
+            <span id="rrfVecVal" style="font-family:var(--font-mono);text-align:right;">#2</span>
+          </div>
+          <div class="slider-row">
+            <span>图谱扩展位次 (w=0.45)</span>
+            <input id="rrfGraph" type="range" min="0" max="20" value="1" />
+            <span id="rrfGraphVal" style="font-family:var(--font-mono);text-align:right;">#1</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;">（滑块拉到 0 表示该通道未命中）</div>
+          <div class="bar-track"><div class="bar-fill" id="rrfBar" style="width:70%;"></div></div>
+          <div class="sim-output" id="rrfBreakdown" style="margin-top:10px;font-family:var(--font-mono);font-size:12px;"></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 09 ==================== -->
+    <article class="tech-card" id="tech-9" data-keywords="ast 符号锚定 漂移检测 content hash git follow 重命名 reanchor">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">09</div>
+          <div>
+            <h3 class="tech-title">AST 结构化符号锚定 + 归一化内容哈希 + Git 重命名追踪</h3>
+            <p class="tech-sub">代码加注释不误报、方法整段搬家精准定位、核心逻辑改动立刻预警</p>
+          </div>
+        </div>
+        <span class="file-chip">src/drift/ast-anchor.ts</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>支持 Java / TypeScript / JavaScript / Python / Go / Rust / C++ 的零依赖结构化作用域解析。自动将行号 <code class="inline">src/WorkerPool.java:5</code> 升级绑定为具体符号路径 <code class="inline">WorkerPool.submitOnlineTask</code>（L3–L6）及其归一化代码块哈希；支持一键回锚修正（<code class="inline">drift --fix</code> / Web 按钮）。</p>
+          </div>
+          <div class="info-box amber">
+            <h4>能精准区分的 5 种漂移态</h4>
+            <ul>
+              <li><code class="inline">verified</code>：符号位置与语义哈希均一致</li>
+              <li><code class="inline">shifted</code>：符号整段移位或同文件重命名，但代码体未变 → 给出精准建议行</li>
+              <li><code class="inline">symbol_modified</code>：符号还在，但内部实现变了 → 警告核查业务规则</li>
+              <li><code class="inline">renamed</code>：原路径缺失，通过 <code class="inline">git log --follow</code> 查到新文件名</li>
+              <li><code class="inline">missing / out_of_range</code>：文件已删除或行号越界</li>
+            </ul>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理</h4>
+          <ol>
+            <li><strong>作用域容器栈（Scope Stack）</strong>：按语言语法维护类/结构体/接口的起止行栈（花括号语言用括号深度配对，Python 用缩进层级计算），给嵌套方法生成完整路径 <code class="inline">ClassName.methodName</code>，并挑选包裹引用行的<strong>最窄作用域</strong>作为精确锚点。</li>
+            <li><strong>注释与空白无关的结构化哈希</strong>：先剥离 <code class="inline">//</code>、<code class="inline">/* */</code>、<code class="inline">#</code> 注释并折叠空白符，再做 SHA-256 取前 16 位——因此团队执行 Prettier 格式化或补写文档注释时，哈希值 <strong>100% 不变（零误报）</strong>；而一旦把 <code class="inline">"ABORT"</code> 改成 <code class="inline">"CALLER_RUNS"</code>，哈希瞬间翻转，立刻触发 <code class="inline">symbol_modified</code> 告警。</li>
+            <li><strong>Git 历史追踪</strong>：原文件消失时，只读调用 <code class="inline">git log --diff-filter=R --follow --name-status</code> 与 <code class="inline">git status --porcelain</code>，自动捕捉已提交和暂存区中的 <code class="inline">git mv</code> 重命名路径。</li>
+          </ol>
+        </div>
+
+        <!-- Interactive Lab: AST Drift Simulator -->
+        <div class="lab">
+          <div class="lab-head">
+            <div class="lab-title">🧪 交互演示：模拟 4 种代码重构，看 AST 漂移引擎如何判定</div>
+          </div>
+          <div class="lab-controls">
+            <button class="btn active" type="button" data-ast="comment">① 只加注释/格式化</button>
+            <button class="btn" type="button" data-ast="shift">② 上方加 25 行代码</button>
+            <button class="btn" type="button" data-ast="modify">③ 改了 ABORT → CALLER_RUNS</button>
+            <button class="btn" type="button" data-ast="rename">④ git mv 重命名文件</button>
+          </div>
+          <div class="sim-output" id="astSimOutput"></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 10 ==================== -->
+    <article class="tech-card" id="tech-10" data-keywords="governance tiered autonomy 分级自治 极性冲突 human on the loop">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">10</div>
+          <div>
+            <h3 class="tech-title">Human-on-the-Loop 分级自治治理与冲突检测</h3>
+            <p class="tech-sub">低风险事实源码校验通过即自动生效，仅高风险/冲突项打断人类审批</p>
+          </div>
+        </div>
+        <span class="file-chip">src/governance/tiered-autonomy.ts</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box green">
+            <h4>Tier-1：自动准入（<code class="inline">auto-verified</code>）</h4>
+            <p>同时满足 4 个硬条件才放行：① 通过隐私/密钥脱敏；② 类型为低风险事实（默认 <code class="inline">diagnostic / procedure</code>）；③ 源码证据在本地仓库通过 AST 实机核验；④ 与现有生效记忆零冲突。自动打上 <code class="inline">auto-verified</code> 标签、给 90 天短 TTL，随时可一键撤回。</p>
+          </div>
+          <div class="info-box amber">
+            <h4>Tier-2：人工红绿 Diff 闸门（<code class="inline">human-approved</code>）</h4>
+            <p>命中任意一条立即拦截进人工待审队列：① 修改已有生效记忆；② 属于核心铁律/决策（<code class="inline">rule / decision</code>）；③ 源码锚点核验失败；④ 触发<strong>极性冲突</strong>（如旧记忆写“严禁重试”，新提案写“允许重试”）或<strong>同文件阈值数值冲突</strong>（如 <code class="inline">20 req/s</code> vs <code class="inline">100 req/s</code>）。</p>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理</h4>
+          <p>解决了 AI 工程治理的核心矛盾：<strong>全自动会中毒（幻觉固化），全人工会吃灰（审批疲劳）</strong>。通过把确定性可验证的事交给机器（脱敏 + AST 核验 + 极性/数值冲突检测），把需要人类拍板的架构演进和冲突消解留给红绿 Diff 审核台，实现零维护负担下的高可信知识库。</p>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 11 ==================== -->
+    <article class="tech-card" id="tech-11" data-keywords="mcp streamable http stdio sse json-rpc bearer origin 安全">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">11</div>
+          <div>
+            <h3 class="tech-title">MCP 双传输层协议（stdio + 2025-06-18 Streamable HTTP）</h3>
+            <p class="tech-sub">本地零配置直连 + 团队远程共享端点，内置会话管理、SSE 与零信任防护</p>
+          </div>
+        </div>
+        <span class="file-chip">src/mcp/streamable-http.ts · scripts/mcp.cjs</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>它是干嘛的</h4>
+            <p>同一套 MCP 业务逻辑（16 个工具 + 3 个只读资源 + 2 个 Prompt）同时挂载两种标准传输层：<strong>本地 <code class="inline">stdio</code></strong>（供 Claude Code / Codex / Cursor 子进程调用）与 <strong>Streamable HTTP（<code class="inline">POST/GET/DELETE /mcp</code>）</strong>（供团队内网或远程 Web Agent 共享调用）。</p>
+          </div>
+          <div class="info-box purple">
+            <h4>内置 3 层安全防线</h4>
+            <ul>
+              <li><strong>防 DNS Rebinding</strong>：严格校验 <code class="inline">Origin</code> 请求头，默认仅放行回环域名或显式白名单，阻止恶意网页跨站攻击本机 MCP 端口。</li>
+              <li><strong>常量时间 Token 比对</strong>：使用 <code class="inline">crypto.timingSafeEqual</code> 校验 <code class="inline">Authorization: Bearer</code>，防止计时侧信道攻击。</li>
+              <li><strong>无状态安全兜底</strong>：512 KB 请求体硬上限 + 30 分钟空闲会话自动 GC。</li>
+            </ul>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理：为什么 2025–2026 MCP 从旧 SSE 升级到了 Streamable HTTP？</h4>
+          <ol>
+            <li><strong>旧版 HTTP+SSE 的缺陷</strong>：必须同时维护两个端点（一个长连 GET SSE、一个 POST 发消息），反向代理/Serverless 网关极其难配，断线重连状态容易丢失。</li>
+            <li><strong>Streamable HTTP（2025-06-18 规范）的优雅设计</strong>：统一收敛到单一路径 <code class="inline">/mcp</code>：
+              <ul>
+                <li>客户端 <code class="inline">POST /mcp</code> 发 <code class="inline">initialize</code>，服务端用 <code class="inline">randomBytes(16)</code> 签发响应头 <code class="inline">Mcp-Session-Id</code>；</li>
+                <li>后续请求根据客户端 <code class="inline">Accept</code> 头按需返回普通 <code class="inline">application/json</code> 或流式 <code class="inline">text/event-stream</code>（SSE）；</li>
+                <li>如需服务端主动推送，再按需用同一 <code class="inline">Mcp-Session-Id</code> 开 <code class="inline">GET /mcp</code>；结束时 <code class="inline">DELETE /mcp</code> 显式销毁会话。</li>
+              </ul>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== TECH 12 ==================== -->
+    <article class="tech-card" id="tech-12" data-keywords="react 19 shadcn radix tailwind vite singlefile github actions pr drift guard ci">
+      <div class="tech-head">
+        <div class="tech-title-wrap">
+          <div class="tech-idx">12</div>
+          <div>
+            <h3 class="tech-title">React 19 Singlefile 本地工作台 + GitHub Actions PR 漂移门禁</h3>
+            <p class="tech-sub">无静态资源服务器的单文件前端 + 把记忆治理嵌入团队每一次代码 PR</p>
+          </div>
+        </div>
+        <span class="file-chip">web/src/ · src/ci/pr-drift-guard.ts · .github/actions/drift-guard/action.yml</span>
+      </div>
+      <div class="tech-body">
+        <div class="two-col">
+          <div class="info-box">
+            <h4>React 19 + shadcn/ui + Vite Singlefile</h4>
+            <p>前端基于 <strong>React 19</strong>、<strong>Tailwind CSS v4</strong> 与 <strong>Radix UI 原语（shadcn/ui 风格）</strong>开发，但构建时通过 <code class="inline">vite-plugin-singlefile</code> 把所有 JS 和 CSS 全部内联进一个独立的 <code class="inline">scripts/ui-dist/index.html</code>（gzip 后仅 161 KB）。后端 <code class="inline">ui.cjs</code> 无需 Express/Nginx，直接用原生 <code class="inline">node:http</code> 返回这个单文件并加注随机 CSRF Token + CSP 响应头。</p>
+          </div>
+          <div class="info-box green">
+            <h4>GitHub Actions Composite Action（PR 漂移门禁）</h4>
+            <p>团队只需在 CI 工作流加 3 行 <code class="inline">uses: jk-craft/agent-memory/.github/actions/drift-guard@main</code>：每次有人提重构 PR，CI 在 1 秒内比对 <code class="inline">git diff</code> 改动文件与 <code class="inline">.agent-memory-shared/</code> 共享记忆，自动在 PR 下发表/更新评论，标出哪条记忆受本次改动影响并给出精准修正行号。</p>
+          </div>
+        </div>
+        <div class="principle">
+          <h4>⚙️ 背后的底层原理</h4>
+          <ul>
+            <li><strong>为什么本地工作台带 CSRF + Host 防护</strong>：即使服务只监听 <code class="inline">127.0.0.1</code>，如果用户浏览器打开了恶意网站，恶意脚本也能向 <code class="inline">http://127.0.0.1:3456/api/...</code> 发起跨站 POST。我们通过强制校验 <code class="inline">Host</code> 头 + 每次启动随机生成一次性 <code class="inline">x-csrf-token</code> 注入 HTML，彻底封堵本机跨站调用。</li>
+            <li><strong>Composite Action 幂等评论</strong>：PR 门禁在评论头部写入隐藏 HTML 标记 <code class="inline">&lt;!-- agent-memory-pr-drift-guard --&gt;</code>，同一个 PR 多次 push 时通过 GitHub API <code class="inline">PATCH</code> 原地更新旧评论，绝不刷屏。</li>
+          </ul>
+        </div>
+      </div>
+    </article>
+
+    <div style="text-align:center;color:var(--text-muted);font-size:12.5px;margin-top:36px;padding-top:20px;border-top:1px solid var(--border);">
+      Agent Memory v4.0.0 · 纯本地离线交互式架构原理手册 · 无需联网，直接浏览器打开即可随时查阅与演示
+    </div>
+  </main>
+</div>
+
+<script>
+  // 1. Theme toggle
+  const htmlEl = document.documentElement
+  const themeBtn = document.getElementById('themeToggle')
+  themeBtn.addEventListener('click', () => {
+    const next = htmlEl.dataset.theme === 'dark' ? 'light' : 'dark'
+    htmlEl.dataset.theme = next
+    themeBtn.textContent = next === 'dark' ? '☀️ 切换浅色模式' : '🌙 切换深色模式'
+  })
+
+  // 2. Sidebar search filter
+  const filterInput = document.getElementById('techFilter')
+  const cards = [...document.querySelectorAll('.tech-card')]
+  filterInput.addEventListener('input', () => {
+    const q = filterInput.value.trim().toLowerCase()
+    cards.forEach(card => {
+      const hay = (card.textContent + ' ' + (card.dataset.keywords || '')).toLowerCase()
+      card.classList.toggle('hidden-card', Boolean(q) && !hay.includes(q))
+    })
+  })
+
+  // 3. Lab 1: Bi-Temporal Time Travel Simulator
+  const btSlider = document.getElementById('btSlider')
+  const btMonth = document.getElementById('btMonth')
+  const btDateLabel = document.getElementById('btDateLabel')
+  const btOutput = document.getElementById('btOutput')
+  const btTimeline = [
+    { rev: 1, from: 1, to: 5, finding: '默认单租户限流 10 次/秒，超限返回 RATE_TOO_FAST', evidence: 'src/ApiRateLimiter.java:10', status: '2026-01 ~ 2026-05 有效，2026-06 被 rev 2 替代' },
+    { rev: 2, from: 6, to: 10, finding: '默认单租户限流扩容至 20 次/秒，超限返回 RATE_TOO_FAST', evidence: 'src/ApiRateLimiter.java:30', status: '2026-06 ~ 2026-10 有效，2026-11 被 rev 3 替代' },
+    { rev: 3, from: 11, to: 99, finding: '限流逻辑迁入 Envoy 网关层，应用层仅保留兜底熔断', evidence: 'envoy/rate-limit.yaml:18', status: '2026-11 ~ 至今（valid_to = NULL）' },
+  ]
+  function renderBiTemporal() {
+    const m = Number(btSlider.value)
+    const mm = String(m).padStart(2, '0')
+    btMonth.textContent = `2026-${mm}`
+    btDateLabel.textContent = `asOf = 2026-${mm}-15T00:00:00Z`
+    const active = btTimeline.find(r => m >= r.from && m <= r.to)
+    btOutput.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+        <strong>命中快照：core/api-rate-limit <code class="inline">rev ${active.rev}</code></strong>
+        <span class="badge-ok">${active.status}</span>
+      </div>
+      <div style="margin-bottom:6px;">结论：<strong>${active.finding}</strong></div>
+      <div style="font-size:12px;color:var(--text-muted);font-family:var(--font-mono);">evidence: ${active.evidence} · SQL: valid_from &lt;= '2026-${mm}-15' AND (valid_to IS NULL OR valid_to &gt; '2026-${mm}-15')</div>
+    `
+  }
+  btSlider.addEventListener('input', renderBiTemporal)
+  renderBiTemporal()
+
+  // 4. Lab 2: Live Code-Aware Tokenizer
+  const tokInput = document.getElementById('tokInput')
+  const tokOutput = document.getElementById('tokOutput')
+  const ZH_FILLER = /为什么|遇到|返回|怎么|如何|什么|一下|请问|的|吗|呢|了/g
+  function renderTokens() {
+    const raw = tokInput.value.normalize('NFKC')
+    const codeTokens = new Set()
+    const cjkTokens = new Set()
+    for (const m of raw.matchAll(/[A-Za-z0-9][A-Za-z0-9_./:-]*/g)) {
+      const clean = m[0].replace(/^[:./-]+|[:./-]+$/g, '')
+      if (clean.length >= 2) codeTokens.add(clean.toLowerCase())
+      for (const part of clean.split(/[_\-./:]+/).filter(Boolean)) {
+        if (part.length >= 2) codeTokens.add(part.toLowerCase())
+        const camel = part.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(/\s+/)
+        for (const c of camel) if (c.length >= 2) codeTokens.add(c.toLowerCase())
+      }
+    }
+    const zh = raw.replace(ZH_FILLER, ' ')
+    for (const m of zh.matchAll(/[\u4e00-\u9fff]{2,}/g)) {
+      const run = m[0]
+      if (run.length <= 6) cjkTokens.add(run)
+      for (let i = 0; i < run.length - 1; i++) cjkTokens.add(run.slice(i, i + 2))
+    }
+    const html = [
+      ...[...codeTokens].map(t => `<span class="tok">${t}</span>`),
+      ...[...cjkTokens].map(t => `<span class="tok cjk">${t}</span>`),
+    ].join('')
+    tokOutput.innerHTML = html || '<span style="color:var(--text-muted);font-size:12px;">输入内容以查看切分结果...</span>'
+  }
+  window.setTokSample = s => { tokInput.value = s; renderTokens() }
+  tokInput.addEventListener('input', renderTokens)
+  renderTokens()
+
+  // 5. Lab 3: RRF Score Calculator
+  const rrfFts = document.getElementById('rrfFts')
+  const rrfVec = document.getElementById('rrfVec')
+  const rrfGraph = document.getElementById('rrfGraph')
+  function renderRrf() {
+    const f = Number(rrfFts.value)
+    const v = Number(rrfVec.value)
+    const g = Number(rrfGraph.value)
+    document.getElementById('rrfFtsVal').textContent = f ? `#${f}` : '未命中'
+    document.getElementById('rrfVecVal').textContent = v ? `#${v}` : '未命中'
+    document.getElementById('rrfGraphVal').textContent = g ? `#${g}` : '未命中'
+    const sf = f ? 1.0 / (60 + f) : 0
+    const sv = v ? 1.05 / (60 + v) : 0
+    const sg = g ? 0.45 / (60 + g) : 0
+    const total = sf + sv + sg
+    const maxPossible = 1.0 / 61 + 1.05 / 61 + 0.45 / 61
+    document.getElementById('rrfTotal').textContent = `RRF = ${total.toFixed(5)}`
+    document.getElementById('rrfBar').style.width = `${Math.min(100, (total / maxPossible) * 100).toFixed(1)}%`
+    document.getElementById('rrfBreakdown').textContent =
+      `FTS5: ${sf.toFixed(5)}  +  Vector: ${sv.toFixed(5)}  +  Graph: ${sg.toFixed(5)}  =  ${total.toFixed(5)}  (占理论满分 ${((total / maxPossible) * 100).toFixed(1)}%)`
+  }
+  ;[rrfFts, rrfVec, rrfGraph].forEach(el => el.addEventListener('input', renderRrf))
+  renderRrf()
+
+  // 6. Lab 4: AST Drift Simulator
+  const astBtns = [...document.querySelectorAll('[data-ast]')]
+  const astOut = document.getElementById('astSimOutput')
+  const astCases = {
+    comment: {
+      badge: '<span class="badge-ok">verified · ast-exact</span>',
+      title: '符号位置与语义哈希均完全一致（零误报）',
+      detail: '原符号 WorkerPool.submitOnlineTask (L3-L6) 剥离注释与多余空行后，SHA-256 哈希仍为 8f4c1a9b2e07d312。无需任何人工干预。',
+      action: '自动放行，状态保持绿色「证据有效」。',
+    },
+    shift: {
+      badge: '<span class="badge-warn">shifted · ast-shifted → L28</span>',
+      title: '符号整段下移 25 行，但归一化语义哈希未变',
+      detail: '旧引用 src/WorkerPool.java:5 已偏离方法体，但 AST 引擎在 L28-L31 精确匹配到同一符号 WorkerPool.submitOnlineTask 且内容哈希完全一致。',
+      action: '自动生成建议证据 src/WorkerPool.java:28，支持工作台「一键修正行号」或 CLI `drift --fix`。',
+    },
+    modify: {
+      badge: '<span class="badge-err">symbol_modified · 逻辑已变</span>',
+      title: '符号仍在原位，但内部实现哈希翻转！',
+      detail: '原哈希 8f4c1a9b2e07d312 ≠ 新哈希 c31e7740ab91f004（代码已把 "ABORT" 改成了 "CALLER_RUNS"）。传统行号检测会漏报，AST 语义哈希能立刻捕获！',
+      action: '阻断自动续期，在工作台与 PR 评论中标红要求研发人工核查规则是否已变更。',
+    },
+    rename: {
+      badge: '<span class="badge-warn">renamed · git-renamed → OnlineWorkerPool.java</span>',
+      title: '原路径消失，通过 git log --follow 自动追踪到新文件',
+      detail: 'src/WorkerPool.java 已不存在，引擎查询 Git 重命名记录发现其被 `git mv` 为 src/OnlineWorkerPool.java，并在新文件中重新定位了符号。',
+      action: '自动推荐重锚为 src/OnlineWorkerPool.java:5，PR 门禁直接贴出修复命令。',
+    },
+  }
+  function renderAstCase(key) {
+    astBtns.forEach(b => b.classList.toggle('active', b.dataset.ast === key))
+    const c = astCases[key]
+    astOut.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+        <strong>${c.title}</strong>${c.badge}
+      </div>
+      <div style="margin-bottom:6px;color:var(--text);">${c.detail}</div>
+      <div style="font-size:12px;color:var(--green);font-weight:600;">⚡ 治理动作：${c.action}</div>
+    `
+  }
+  astBtns.forEach(b => b.addEventListener('click', () => renderAstCase(b.dataset.ast)))
+  renderAstCase('comment')
+</script>
+</body>
+</html>

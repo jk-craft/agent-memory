@@ -33,6 +33,8 @@ export function MemoriesTab({
   onQuickRecall,
   onResetRecall,
   onCheckDrift,
+  onReanchor,
+  onRenew,
   onWithdraw,
 }) {
   return (
@@ -229,6 +231,9 @@ export function MemoriesTab({
                     {driftBadge && (
                       <Badge variant={driftBadge.variant} className="text-[10.5px]">{driftBadge.text}</Badge>
                     )}
+                    {driftItem?.anchor?.symbolPath && (
+                      <Badge variant="outline" className="font-mono text-[10px]">AST: {driftItem.anchor.symbolPath}</Badge>
+                    )}
                     {driftItem?.expiringSoon && (
                       <Badge variant="warning" className="text-[10.5px]">
                         {t('driftExpiring')} ({driftItem.daysUntilExpiry}d)
@@ -243,6 +248,11 @@ export function MemoriesTab({
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant="outline">expires {m.expiresOn}</Badge>
+                    {driftItem?.expiringSoon && driftItem?.status === 'verified' && onRenew && (
+                      <Button variant="outline" size="sm" disabled={busy} onClick={() => onRenew(m.memoryId)}>
+                        {t('renewBtn')}
+                      </Button>
+                    )}
                     {propObj && (
                       <Button variant="destructive-outline" size="sm" disabled={busy} onClick={() => onWithdraw(propObj)}>
                         <Undo2 className="h-3 w-3" />
@@ -256,7 +266,7 @@ export function MemoriesTab({
                   {driftItem && driftItem.status !== 'verified' && (() => {
                     const driftReasonText = lang === 'zh'
                       ? driftItem.reason
-                      : driftItem.status === 'missing'
+                      : (driftItem.reasonEn || (driftItem.status === 'missing'
                         ? 'Evidence file not found (may have been renamed or deleted).'
                         : driftItem.status === 'out_of_range'
                           ? (driftItem.suggestedLine
@@ -264,18 +274,26 @@ export function MemoriesTab({
                             : `Cited line L${driftItem.citedLine} exceeds file length (${driftItem.totalLines} lines).`)
                           : (driftItem.suggestedLine && driftItem.matchedSymbols?.length
                             ? `Anchor symbol (${driftItem.matchedSymbols.join(', ')}) not found near L${driftItem.citedLine} (±10 lines); detected at L${driftItem.suggestedLine}.`
-                            : 'Evidence anchor may have shifted; please re-verify the latest source location.')
+                            : 'Evidence anchor may have shifted; please re-verify the latest source location.')))
+                    const targetEv = driftItem.suggestedEvidence || (driftItem.suggestedLine ? `${m.evidence.split(':')[0]}:${driftItem.suggestedLine}` : null)
                     return (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/35 bg-amber-500/[0.08] px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
                         <span className="flex items-center gap-1.5">
                           <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                           <span>{driftReasonText}</span>
                         </span>
-                        {driftItem.suggestedLine && (
-                          <span className="font-mono font-medium">
-                            {lang === 'zh' ? `${t('driftSuggested')} ${driftItem.suggestedLine} 行` : `${t('driftSuggested')}: L${driftItem.suggestedLine}`}
-                          </span>
-                        )}
+                        <span className="flex items-center gap-2">
+                          {driftItem.suggestedLine && (
+                            <span className="font-mono font-medium">
+                              {lang === 'zh' ? `${t('driftSuggested')} ${driftItem.suggestedLine} 行` : `${t('driftSuggested')}: L${driftItem.suggestedLine}`}
+                            </span>
+                          )}
+                          {targetEv && onReanchor && (
+                            <Button type="button" variant="outline" size="sm" className="h-6 px-2 text-[10.5px]" disabled={busy} onClick={() => onReanchor(m.memoryId, targetEv)}>
+                              {t('reanchorBtn')} → {targetEv.split(':').pop()}
+                            </Button>
+                          )}
+                        </span>
                       </div>
                     )
                   })()}

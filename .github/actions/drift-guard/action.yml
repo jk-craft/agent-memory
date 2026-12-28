@@ -1,0 +1,93 @@
+name: 'Agent Memory PR Drift Guard'
+description: 'Audit shared project memories against PR source changes using AST symbol drift detection and post a PR summary comment.'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  shared-dir:
+    description: 'Path to exported shared memories directory'
+    required: false
+    default: '.agent-memory-shared'
+  base-ref:
+    description: 'Base git ref to diff against (defaults to PR base branch)'
+    required: false
+    default: ''
+  fail-on-drift:
+    description: 'Fail the check when memories anchored in PR-changed files have drifted'
+    required: false
+    default: 'true'
+  comment-pr:
+    description: 'Post or update a summary comment on Pull Requests'
+    required: false
+    default: 'true'
+  github-token:
+    description: 'GitHub token for PR comments (defaults to GITHUB_TOKEN)'
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  drifted-affected:
+    description: 'Number of drifted memories anchored in PR changed files'
+    value: ${{ steps.guard.outputs.drifted_affected }}
+  drifted-total:
+    description: 'Total drifted shared memories across the repository'
+    value: ${{ steps.guard.outputs.drifted_total }}
+  passed:
+    description: 'Whether the drift guard check passed'
+    value: ${{ steps.guard.outputs.passed }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run Agent Memory AST Drift Guard
+      id: guard
+      shell: bash
+      env:
+        AM_SHARED_DIR: ${{ inputs.shared-dir }}
+        AM_BASE_REF: ${{ inputs.base-ref }}
+        AM_FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
+        AM_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        node -e '
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const v4 = require(path.resolve(process.env.AM_ACTION_PATH, "../../../scripts/v4/index.cjs"));
+          const report = v4.runPrDriftGuard({
+            repoRoot: process.cwd(),
+            sharedDir: process.env.AM_SHARED_DIR || ".agent-memory-shared",
+            baseRef: process.env.AM_BASE_REF || null,
+            failOnAffectedDrift: process.env.AM_FAIL_ON_DRIFT !== "false",
+          });
+          fs.writeFileSync("/tmp/am-drift-report.md", report.markdown, "utf8");
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, report.markdown + "\n", "utf8");
+          }
+          if (process.env.GITHUB_OUTPUT) {
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, [
+              `drifted_affected=${report.driftedAffected}`,
+              `drifted_total=${report.driftedTotal}`,
+              `passed=${report.passed}`,
+            ].join("\n") + "\n");
+          }
+          console.log(report.markdown);
+          if (!report.passed) process.exit(1);
+        '
+
+    - name: Comment PR Drift Summary
+      if: always() && inputs.comment-pr == 'true' && github.event_name == 'pull_request' && inputs.github-token != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: |
+        if [ -f /tmp/am-drift-report.md ]; then
+          BODY=$(cat /tmp/am-drift-report.md)
+          EXISTING=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --jq '.[] | select(.body | contains("<!-- agent-memory-pr-drift-guard -->")) | .id' | head -n 1 || true)
+          if [ -n "$EXISTING" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$EXISTING" -f body="$BODY" >/dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -f body="$BODY" >/dev/null
+          fi
+        fi

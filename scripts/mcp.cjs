@@ -3,7 +3,7 @@
 
 const readline = require('node:readline')
 
-if (require.main === module && !process.versions.node.startsWith('24.')) {
+if (require.main === module && !require('./node24.cjs').isSupportedNode()) {
   require('./node24.cjs').restart()
 }
 
@@ -15,6 +15,7 @@ const { doctor } = require('./doctor.cjs')
 const { checkDrift } = require('./drift.cjs')
 const { bootstrapFromDocs } = require('./bootstrap.cjs')
 const { listPlugins } = require('../plugins/index.cjs')
+const { v4, runAstDrift, reanchorMemory, renewMemory, queryGraph } = require('./v4-bridge.cjs')
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const INSTRUCTIONS = [
@@ -27,15 +28,14 @@ const INSTRUCTIONS = [
 const TOOLS = [
   {
     name: 'memory_recall',
-    description: 'Recall approved project memory before analyzing source code, business rules, architecture decisions, or debugging. Returns HIT, MISS, or SAMPLE.',
+    description: 'Recall approved project memory before analyzing source code, business rules, architecture decisions, or debugging. Supports single project or project="all" for cross-project search. Returns HIT, MISS, or SAMPLE.',
     inputSchema: {
       type: 'object',
       properties: {
-        project: { type: 'string', description: 'Shared project name configured in agent-memory.' },
+        project: { type: 'string', description: 'Shared project name configured in agent-memory, or "all" (or omit) to search across all configured projects.' },
         query: { type: 'string', description: 'Sanitized keywords, business concept, identifier, or file:line (do not pass raw user prompt or secrets). Omit only for sampling.' },
         track: { type: 'boolean', description: 'Record anonymized usage metrics (requires prior authorization). Default: false.' },
       },
-      required: ['project'],
       additionalProperties: false,
     },
   },
@@ -225,12 +225,13 @@ const TOOLS = [
   },
   {
     name: 'memory_drift',
-    description: 'Check active project memories for source code evidence drift (missing files, out-of-range lines, shifted symbols, and soon-expiring rules). Read-only.',
+    description: 'Check active project memories for source code evidence drift (AST symbol anchors, renamed files, modified blocks, out-of-range lines, shifted symbols, and soon-expiring rules). Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
         project: { type: 'string', description: 'Optional shared project filter. Omit to check all configured projects.' },
         repoPath: { type: 'string', description: 'Optional absolute path to the source repository root if separate from workspace.' },
+        ast: { type: 'boolean', description: 'Use v4.0 AST structural symbol anchor & Git rename drift engine (default false for legacy compatibility).' },
       },
       additionalProperties: false,
     },
@@ -253,6 +254,35 @@ const TOOLS = [
     name: 'memory_plugins',
     description: 'List optional office & IM notification plugins (Slack, Teams, Discord, Feishu, WeCom, DingTalk, Generic Webhook) and their status.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'memory_graph',
+    description: 'Inspect the SQLite WAL Bi-Temporal Knowledge Graph: multi-hop related memories sharing files/symbols, immutable revision timeline, or point-in-time (`asOf`) time-travel view.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        memoryId: { type: 'string', description: 'Optional project/topic memoryId to explore its neighborhood and revision timeline.' },
+        depth: { type: 'integer', minimum: 1, maximum: 4, description: 'Graph traversal hop depth (default 2).' },
+        asOf: { type: 'string', description: 'Optional ISO timestamp or YYYY-MM-DD for bi-temporal time-travel lookup.' },
+        project: { type: 'string', description: 'Optional project filter.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'memory_reanchor',
+    description: '1-click AST evidence re-anchor or expiry renewal for a drifted/expiring memory. Verifies target source file on disk before staging or publishing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        memoryId: { type: 'string', description: 'Active memoryId (project/topic).' },
+        suggestedEvidence: { type: 'string', description: 'New verified file:line evidence path (omit if only renewing expiry).' },
+        autoApprove: { type: 'boolean', description: 'Publish immediately instead of staging as pending proposal (default false).' },
+        renewDays: { type: 'integer', minimum: 7, maximum: 365, description: 'If set (without suggestedEvidence), verifies anchor and renews expiry by N days.' },
+      },
+      required: ['memoryId'],
+      additionalProperties: false,
+    },
   },
   {
     name: 'memory_init',
@@ -283,6 +313,12 @@ const RESOURCES = [
     uri: 'memory://plugins',
     name: 'Optional Office & IM Plugins',
     description: 'Catalog of optional workplace notification plugins and their enabled state.',
+    mimeType: 'application/json',
+  },
+  {
+    uri: 'memory://graph',
+    name: 'Bi-Temporal Knowledge Graph Overview',
+    description: 'SQLite WAL graph telemetry, AST symbol bindings, and cross-memory relation counts.',
     mimeType: 'application/json',
   },
 ]
@@ -331,7 +367,30 @@ async function callTool(name, args = {}) {
 
   const ctx = loadCtx()
   if (name === 'memory_recall') {
-    const cliArgs = ['recall', args.project]
+    const targetProject = args.project && args.project !== 'all' ? args.project : null
+    if (!targetProject) {
+      check(args.query !== undefined && String(args.query).trim() !== '', '跨项目检索（project="all"）须提供 query')
+      const merged = []
+      const seen = new Set()
+      for (const proj of ctx.projects) {
+        const cliArgs = ['recall', proj, args.query]
+        if (args.track === true) cliArgs.push('--track')
+        const part = await execute(ctx, cliArgs)
+        for (const item of part.entries || []) {
+          if (seen.has(item.memoryId)) continue
+          seen.add(item.memoryId)
+          merged.push(item)
+        }
+      }
+      return {
+        status: merged.length ? 'HIT' : 'MISS',
+        project: 'all',
+        searchedProjects: ctx.projects,
+        query: args.query,
+        entries: merged,
+      }
+    }
+    const cliArgs = ['recall', targetProject]
     if (args.query !== undefined && args.query !== '') cliArgs.push(args.query)
     if (args.track === true) cliArgs.push('--track')
     const result = await execute(ctx, cliArgs)
@@ -379,9 +438,30 @@ async function callTool(name, args = {}) {
     return execute(ctx, cliArgs)
   }
   if (name === 'memory_drift') {
+    if (args.ast === true) {
+      return runAstDrift(ctx, { project: args.project || null, repoPath: args.repoPath || null })
+    }
     return checkDrift(ctx, {
       project: args.project || null,
       repoPath: args.repoPath || null,
+    })
+  }
+  if (name === 'memory_graph') {
+    return queryGraph(ctx, {
+      memoryId: args.memoryId || null,
+      depth: args.depth ?? 2,
+      asOf: args.asOf || null,
+      project: args.project || null,
+    })
+  }
+  if (name === 'memory_reanchor') {
+    if (args.renewDays && !args.suggestedEvidence) {
+      return renewMemory(ctx, { memoryId: args.memoryId, days: args.renewDays })
+    }
+    return reanchorMemory(ctx, {
+      memoryId: args.memoryId,
+      suggestedEvidence: args.suggestedEvidence,
+      autoApprove: args.autoApprove === true,
     })
   }
   if (name === 'memory_bootstrap') {
@@ -404,6 +484,10 @@ async function readResource(uri) {
     let cfg = null
     try { cfg = configuration() } catch {}
     return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify({ plugins: listPlugins(cfg) }, null, 2) }] }
+  }
+  if (uri === 'memory://graph') {
+    const ctx = loadCtx()
+    return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(queryGraph(ctx), null, 2) }] }
   }
   throw new Invalid('未知资源 URI')
 }
@@ -528,8 +612,38 @@ function startServer(input = process.stdin, output = process.stdout) {
   return rl
 }
 
-if (require.main === module) {
-  startServer()
+async function startHttpServer({ host = '127.0.0.1', port = 3457, bearerToken = null, allowedOrigins = undefined } = {}) {
+  return v4.createStreamableHttpMcpServer({
+    host,
+    port,
+    bearerToken,
+    allowedOrigins,
+    handler: handleMessage,
+  })
 }
 
-module.exports = { TOOLS, RESOURCES, PROMPTS, handleMessage, callTool, startServer }
+if (require.main === module) {
+  const args = process.argv.slice(2)
+  if (args.includes('--http')) {
+    let port = 3457
+    let host = '127.0.0.1'
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === '--port' && args[i + 1]) port = Number(args[++i])
+      if (args[i] === '--host' && args[i + 1]) host = args[++i]
+    }
+    startHttpServer({ host, port }).then(srv => {
+      console.log(`Agent Memory MCP Streamable HTTP server running at ${srv.mcpUrl} (protocol 2025-06-18)`)
+      console.log(`Health check: ${srv.url}/health`)
+      const shutdown = () => srv.close().finally(() => process.exit(0))
+      process.once('SIGINT', shutdown)
+      process.once('SIGTERM', shutdown)
+    }).catch(err => {
+      console.error('Failed to start MCP Streamable HTTP server:', err.message)
+      process.exit(1)
+    })
+  } else {
+    startServer()
+  }
+}
+
+module.exports = { TOOLS, RESOURCES, PROMPTS, handleMessage, callTool, startServer, startHttpServer }

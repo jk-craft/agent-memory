@@ -3,7 +3,7 @@
 
 const fs = require('node:fs')
 // 非登录任务可能默认使用旧版 Node。加载 SQLite 和新版正则之前切换，原样传递 stdin 和退出码。
-if (require.main === module && !process.versions.node.startsWith('24.')) {
+if (require.main === module && !require('./node24.cjs').isSupportedNode()) {
   require('./node24.cjs').restart()
 }
 const { MAX_INPUT, Invalid, check, queryText, capture, snapshot } = require('./storage.cjs')

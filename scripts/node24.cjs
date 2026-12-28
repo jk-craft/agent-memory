@@ -5,31 +5,54 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
-const VERSION = /^v24\.\d+\.\d+$/
 const PROBE_MS = 5000
 
-function probeNode24(file) {
+function isSupportedVersion(raw) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(raw || '').trim())
+  if (!m) return false
+  const major = Number.parseInt(m[1], 10)
+  const minor = Number.parseInt(m[2], 10)
+  return major >= 23 || (major === 22 && minor >= 13)
+}
+
+function isSupportedNode(version = process.versions.node) {
+  if (!isSupportedVersion(version)) return false
+  try {
+    const sqlite = require('node:sqlite')
+    return typeof sqlite?.DatabaseSync === 'function'
+  } catch {
+    return false
+  }
+}
+
+function probeNode(file) {
   if (!file || !path.isAbsolute(file) || !fs.existsSync(file)) return null
   const result = spawnSync(file, ['--version'], { encoding: 'utf8', timeout: PROBE_MS })
-  if (result.status === 0 && VERSION.test(result.stdout.trim())) return file
+  if (result.status === 0 && isSupportedVersion(result.stdout.trim())) return file
   return null
 }
 
 function scanVersionDir(dir, prefix, suffix) {
   if (!dir || !path.isAbsolute(dir) || !fs.existsSync(dir)) return null
-  const pattern = new RegExp(`^${prefix}24\\.\\d+\\.\\d+$`)
-  const names = fs.readdirSync(dir).filter(name => pattern.test(name))
+  const pattern = new RegExp(`^${prefix}(\\d+)\\.(\\d+)\\.(\\d+)$`)
+  const names = fs.readdirSync(dir).filter(name => {
+    const m = pattern.exec(name)
+    if (!m) return false
+    const major = Number.parseInt(m[1], 10)
+    const minor = Number.parseInt(m[2], 10)
+    return major >= 23 || (major === 22 && minor >= 13)
+  })
   for (const name of names.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
-    const found = probeNode24(path.join(dir, name, ...suffix))
+    const found = probeNode(path.join(dir, name, ...suffix))
     if (found) return found
   }
   return null
 }
 
-// 仅检查本机可信安装目录中的 Node.js 24；不执行 shell 配置、不在运行时联网下载。
+// 仅检查本机可信安装目录中 >= 22.13（支持 node:sqlite）的 Node.js；不执行 shell 配置、不在运行时联网下载。
 function findNode() {
   const home = os.homedir()
-  const explicit = probeNode24(process.env.AGENT_MEMORY_NODE24)
+  const explicit = probeNode(process.env.AGENT_MEMORY_NODE || process.env.AGENT_MEMORY_NODE24)
   if (explicit) return explicit
 
   if (process.platform === 'win32') {
@@ -53,7 +76,7 @@ function findNode() {
       path.join(localAppData, 'Programs', 'nodejs', 'node.exe'),
       path.join(home, 'scoop', 'apps', 'nodejs', 'current', 'node.exe'),
     ]) {
-      const found = probeNode24(candidate)
+      const found = probeNode(candidate)
       if (found) return found
     }
     return null
@@ -79,10 +102,12 @@ function findNode() {
   for (const candidate of [
     '/opt/homebrew/opt/node@24/bin/node',
     '/usr/local/opt/node@24/bin/node',
+    '/opt/homebrew/opt/node@22/bin/node',
+    '/usr/local/opt/node@22/bin/node',
     '/opt/homebrew/bin/node',
     '/usr/local/bin/node',
   ]) {
-    const found = probeNode24(candidate)
+    const found = probeNode(candidate)
     if (found) return found
   }
   return null
@@ -98,9 +123,9 @@ function restart() {
   } catch {
     // 统一提示，不输出环境变量与系统异常。
   }
-  const message = '未找到可用的 Node.js 24，请运行 ./scripts/install-skill.sh 自动安装或设置 AGENT_MEMORY_NODE24'
+  const message = '未找到可用的 Node.js >= 22.13（含 Node 22 LTS / 24 / 25+），请运行 ./scripts/install.sh 自动安装或设置 AGENT_MEMORY_NODE'
   console.error(process.argv[2] === 'recall' ? JSON.stringify({ status: 'RUNTIME_ERROR', message }) : message)
   process.exit(1)
 }
 
-module.exports = { findNode, restart }
+module.exports = { isSupportedVersion, isSupportedNode, findNode, restart }

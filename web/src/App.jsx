@@ -326,10 +326,56 @@ export default function App() {
         repoPath: driftRepoPath.trim() || null,
       }),
       r => (lang === 'zh'
-        ? `漂移检测完成：有效 ${r.summary.verified}，漂移 ${r.summary.driftedTotal}`
-        : `Drift check done: ${r.summary.verified} verified, ${r.summary.driftedTotal} drifted`),
+        ? `AST 漂移检测完成：有效 ${r.summary.verified}，漂移 ${r.summary.driftedTotal}`
+        : `AST drift check done: ${r.summary.verified} verified, ${r.summary.driftedTotal} drifted`),
     )
     if (res) setDriftReport(res)
+  }
+
+  const handleReanchor = async (memoryId, suggestedEvidence) => {
+    const res = await runAction(
+      () => apiFetch('/api/reanchor', { memoryId, suggestedEvidence, autoApprove: true }),
+      r => (lang === 'zh' ? `已修正证据为 ${r.evidence} (rev ${r.revision})` : `Re-anchored to ${r.evidence} (rev ${r.revision})`),
+    )
+    if (res) {
+      await refresh()
+      await handleCheckDrift()
+    }
+  }
+
+  const handleRenew = async memoryId => {
+    const res = await runAction(
+      () => apiFetch('/api/renew', { memoryId, days: 180 }),
+      r => (lang === 'zh' ? `已续期至 ${r.expiresOn} (rev ${r.revision})` : `Renewed until ${r.expiresOn} (rev ${r.revision})`),
+    )
+    if (res) {
+      await refresh()
+      await handleCheckDrift()
+    }
+  }
+
+  const handleBatchReview = async (proposalsList, decision) => {
+    const items = proposalsList.map(proposal => {
+      const payload = {
+        proposalId: proposal.proposalId,
+        proposalDigest: proposal.proposalDigest,
+        memoryId: proposal.memoryId,
+        baseRevision: proposal.baseRevision,
+        decision,
+      }
+      if (decision === 'accept') {
+        const inp = reviewInputs[proposal.proposalId] || { evidence: proposal.entry.evidence, expiresOn: defaultExpiry() }
+        payload.verifiedEvidence = inp.evidence.trim()
+        payload.expiresOn = inp.expiresOn
+        if (proposal.entry.sources) payload.verifiedSources = proposal.entry.sources
+      }
+      return payload
+    })
+    const res = await runAction(
+      () => apiFetch('/api/review/batch', { items }),
+      r => (lang === 'zh' ? `批量 ${decision} 完成：${r.count} 条` : `Batch ${decision}: ${r.count} proposals`),
+    )
+    if (res) await refresh()
   }
 
   const handleCapture = async checkOnly => {
@@ -756,6 +802,7 @@ export default function App() {
                   reviewInputs={reviewInputs}
                   setReviewInputs={setReviewInputs}
                   onReview={handleReview}
+                  onBatchReview={handleBatchReview}
                   onOpenRevise={openReviseDialog}
                 />
               </TabsContent>
@@ -787,6 +834,8 @@ export default function App() {
                   onQuickRecall={handleQuickRecall}
                   onResetRecall={() => { setRecallProject('all'); setRecallQuery(''); setRecallResults(null) }}
                   onCheckDrift={handleCheckDrift}
+                  onReanchor={handleReanchor}
+                  onRenew={handleRenew}
                   onWithdraw={propObj => handleReview(propObj, 'withdraw')}
                 />
               </TabsContent>

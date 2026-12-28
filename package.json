@@ -1,9 +1,9 @@
 {
   "name": "agent-memory",
-  "version": "3.2.0",
-  "description": "Governed long-term project memory (MCP Server + CLI + React/shadcn Local Web Workbench) for Claude Code, OpenAI Codex, Google Antigravity, Cursor, and coding agents",
+  "version": "4.0.0",
+  "description": "Governed long-term project memory (SQLite WAL Knowledge Graph + AST Drift Engine + Dual-Transport MCP + React Workbench) for Claude Code, OpenAI Codex, Google Antigravity, Cursor, and coding agents",
   "license": "MIT",
-  "author": "creativity <https://github.com/jk-craft>",
+  "author": "jk-craft <https://github.com/jk-craft>",
   "homepage": "https://github.com/jk-craft/agent-memory#readme",
   "repository": {
     "type": "git",
@@ -17,6 +17,7 @@
     "agent-memory",
     "mcp",
     "mcp-server",
+    "streamable-http",
     "model-context-protocol",
     "ai-agent",
     "claude-code",
@@ -24,7 +25,9 @@
     "antigravity",
     "cursor",
     "long-term-memory",
+    "knowledge-graph",
     "sqlite-fts5",
+    "ast-drift",
     "rag"
   ],
   "bin": {
@@ -47,11 +50,20 @@
   "publishConfig": {
     "access": "public"
   },
-  "engines": { "node": ">=24" },
+  "engines": { "node": ">=22.13.0" },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.8.3"
+  },
   "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build:core": "node ./scripts/build-v4.mjs",
+    "build": "npm run build:core && npm run ui:build",
     "test": "node --test tests/*.test.cjs",
     "benchmark": "node ./benchmarks/recall-benchmark.cjs",
     "mcp": "node ./scripts/mcp.cjs",
+    "mcp:http": "node ./scripts/cli.cjs mcp --http",
     "ui": "node ./scripts/ui.cjs",
     "ui:build": "npm --prefix web run build",
     "install:mcp": "bash ./scripts/install.sh --all",

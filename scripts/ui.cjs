@@ -7,7 +7,7 @@ const path = require('node:path')
 const { randomBytes } = require('node:crypto')
 const { spawn } = require('node:child_process')
 
-if (require.main === module && !process.versions.node.startsWith('24.')) {
+if (require.main === module && !require('./node24.cjs').isSupportedNode()) {
   require('./node24.cjs').restart()
 }
 
@@ -24,6 +24,7 @@ const { checkDrift } = require('./drift.cjs')
 const { bootstrapFromDocs } = require('./bootstrap.cjs')
 const { buildScheduleSpec, scheduleStatus, runScheduledReflection } = require('./schedule.cjs')
 const { listPlugins, inspectConnectors } = require('../plugins/index.cjs')
+const { runAstDrift, reanchorMemory, renewMemory, queryGraph, captureWithTieredAutonomy } = require('./v4-bridge.cjs')
 
 const MAX_BODY = 64 * 1024
 const MCP_ENTRY = path.resolve(__dirname, 'mcp.cjs')
@@ -383,16 +384,73 @@ function createServer({ port = 3456 } = {}) {
       if (req.method === 'POST' && pathname === '/api/drift') {
         const body = await readBody(req)
         const ctx = context(configuration())
-        const resDrift = checkDrift(ctx, {
-          project: body.project && body.project !== 'all' ? body.project : null,
-          repoPath: typeof body.repoPath === 'string' && body.repoPath.trim() ? body.repoPath.trim() : null,
-        })
+        const resDrift = body.ast === false
+          ? checkDrift(ctx, {
+              project: body.project && body.project !== 'all' ? body.project : null,
+              repoPath: typeof body.repoPath === 'string' && body.repoPath.trim() ? body.repoPath.trim() : null,
+            })
+          : runAstDrift(ctx, {
+              project: body.project && body.project !== 'all' ? body.project : null,
+              repoPath: typeof body.repoPath === 'string' && body.repoPath.trim() ? body.repoPath.trim() : null,
+            })
         if (!body.project && !body.repoPath) {
           const snap = snapshot(ctx)
           cache.drift = resDrift
           cache.driftKey = `${snap.version || 'empty'}:${ctx.today}:${ctx.projects.join(',')}`
         }
         return sendJson(res, 200, resDrift)
+      }
+      if (req.method === 'POST' && pathname === '/api/reanchor') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        const resReanchor = await reanchorMemory(ctx, {
+          memoryId: body.memoryId,
+          suggestedEvidence: body.suggestedEvidence,
+          autoApprove: body.autoApprove !== false,
+          expiresOn: body.expiresOn || null,
+        })
+        invalidateCache()
+        return sendJson(res, 200, resReanchor)
+      }
+      if (req.method === 'POST' && pathname === '/api/renew') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        const resRenew = await renewMemory(ctx, {
+          memoryId: body.memoryId,
+          days: body.days || 180,
+        })
+        invalidateCache()
+        return sendJson(res, 200, resRenew)
+      }
+      if (req.method === 'POST' && pathname === '/api/graph') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        return sendJson(res, 200, queryGraph(ctx, {
+          memoryId: body.memoryId || null,
+          depth: body.depth || 2,
+          asOf: body.asOf || null,
+          project: body.project || null,
+        }))
+      }
+      if (req.method === 'POST' && pathname === '/api/capture/tiered') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        const resTier = await captureWithTieredAutonomy(ctx, body.entry || body, { policy: body.policy || {} })
+        invalidateCache()
+        return sendJson(res, 200, resTier)
+      }
+      if (req.method === 'POST' && pathname === '/api/review/batch') {
+        const body = await readBody(req)
+        const ctx = context(configuration())
+        const items = Array.isArray(body.items) ? body.items : []
+        check(items.length > 0 && items.length <= 50, '批量审核须包含 1-50 条提案')
+        const results = []
+        for (const item of items) {
+          const r = await execute(ctx, ['review'], () => item)
+          results.push({ proposalId: item.proposalId, memoryId: item.memoryId, ...r })
+        }
+        invalidateCache()
+        return sendJson(res, 200, { count: results.length, results })
       }
       if (req.method === 'POST' && pathname === '/api/git/status') {
         const body = await readBody(req)

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useMemo, useState } from 'react'
 import { Check, Clock, Pencil, Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -21,8 +21,28 @@ export function ReviewTab({
   reviewInputs,
   setReviewInputs,
   onReview,
+  onBatchReview,
   onOpenRevise,
 }) {
+  const [selectedIds, setSelectedIds] = useState(new Set())
+  const actionableList = useMemo(
+    () => filteredProposals.filter(p => ['pending', 'deferred'].includes(p.status)),
+    [filteredProposals],
+  )
+  const selectedProposals = useMemo(
+    () => actionableList.filter(p => selectedIds.has(p.proposalId)),
+    [actionableList, selectedIds],
+  )
+  const toggleSelect = id => setSelectedIds(prev => {
+    const next = new Set(prev)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
+  const toggleAll = () => {
+    if (selectedProposals.length === actionableList.length) setSelectedIds(new Set())
+    else setSelectedIds(new Set(actionableList.map(p => p.proposalId)))
+  }
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -40,14 +60,47 @@ export function ReviewTab({
             </button>
           ))}
         </div>
-        <div className="w-40">
-          <Select value={projectFilter} onValueChange={setProjectFilter}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t('allProjects')}</SelectItem>
-              {projects.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
-            </SelectContent>
-          </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          {actionableList.length >= 2 && onBatchReview && (
+            <div className="flex items-center gap-1.5">
+              <Button type="button" variant="outline" size="sm" onClick={toggleAll}>
+                {t('batchSelectAll')} ({selectedProposals.length}/{actionableList.length})
+              </Button>
+              {selectedProposals.length > 0 && (
+                <>
+                  <Button
+                    type="button"
+                    variant="success"
+                    size="sm"
+                    disabled={busy}
+                    onClick={async () => { await onBatchReview(selectedProposals, 'accept'); setSelectedIds(new Set()) }}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    {t('batchAccept')} ({selectedProposals.length})
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive-outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={async () => { await onBatchReview(selectedProposals, 'reject'); setSelectedIds(new Set()) }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    {t('batchReject')}
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+          <div className="w-40">
+            <Select value={projectFilter} onValueChange={setProjectFilter}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('allProjects')}</SelectItem>
+                {projects.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
 
@@ -68,6 +121,14 @@ export function ReviewTab({
               <Card key={p.proposalId} className="overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/25 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2">
+                    {['pending', 'deferred'].includes(p.status) && onBatchReview && (
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(p.proposalId)}
+                        onChange={() => toggleSelect(p.proposalId)}
+                        className="h-3.5 w-3.5 accent-foreground cursor-pointer"
+                      />
+                    )}
                     <span className="font-mono text-xs font-semibold">{p.memoryId}</span>
                     <Badge variant="info">{p.entry.kind}</Badge>
                     <Badge variant="outline">base rev {p.baseRevision}</Badge>
